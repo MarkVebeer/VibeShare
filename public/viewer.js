@@ -41,10 +41,53 @@
 
   function showWaiting(on) {
     waitEl.classList.toggle("on", on);
+    renderStatus();
+  }
+
+  // ---- what the waiting screen says: server / share / connection stage, and this TV's decoding ----
+  var waitTitle = document.getElementById("wait-title");
+  var waitDetail = document.getElementById("wait-detail");
+  var waitCaps = document.getElementById("wait-caps");
+
+  function renderStatus() {
+    if (!waitEl.classList.contains("on")) return;
+    var title, detail = "", state = "";
+    // (broadcaster stays unknown for a few seconds after a server restart; that is not "offline")
+    if (!sig || !sig.ws || sig.ws.readyState !== 1) {
+      title = VS.t("viewer.connectingServer");
+      detail = location.host;
+      state = "offline";
+    } else if (!broadcaster) {
+      title = VS.t("viewer.waiting");
+      detail = VS.t("viewer.startAt") + " " + location.host + "/share";
+    } else {
+      title = VS.t("viewer.connectingShare");
+      state = "connecting";
+      var pcState = cur ? cur.pc.connectionState : "";
+      if (!cur) detail = VS.t("viewer.stage.offer");
+      else if (pcState === "connected") detail = VS.t("viewer.stage.video");
+      else if (pcState === "failed" || pcState === "disconnected") detail = VS.t("viewer.stage.retry");
+      else detail = VS.t("viewer.stage.ice");
+      if (cur) detail += " · " + (cur.mode === "webcodecs" ? "WebCodecs" : "WebRTC");
+    }
+    if (waitTitle.textContent !== title) waitTitle.textContent = title;
+    if (waitDetail.textContent !== detail) waitDetail.textContent = detail;
+    waitEl.classList.toggle("connecting", state === "connecting");
+    waitEl.classList.toggle("offline", state === "offline");
+  }
+
+  function renderCaps(caps) {
+    if (!caps) return;
+    var C = window.VSCaps;
+    var names = C ? C.FAMILIES.filter(function (f) { return caps.families && caps.families[f.id]; })
+      .map(function (f) { return f.label + (caps.families[f.id].hw ? " (hw)" : ""); }) : [];
+    waitCaps.textContent = caps.webcodecs && names.length
+      ? VS.t("viewer.caps.wc", { codecs: names.join(", ") })
+      : VS.t("viewer.caps.rtc");
   }
 
   function setBroadcaster(id) {
-    if (id === broadcaster) return;
+    if (id === broadcaster) return renderStatus();
     broadcaster = id;
     lastAlive = now();
     if (!id) {
@@ -404,7 +447,6 @@
   goFullscreen();
   setTimeout(showHint, 300);
 
-  document.getElementById("share-url").textContent = location.host + "/share";
 
   // ?debug: a handle for testing catch-up by hand from the console
   if (debug) {
@@ -439,11 +481,13 @@
   Promise.all([VS.getConfig(), getCaps()]).then(function (res) {
     var c = res[0];
     myCaps = res[1];
+    renderCaps(myCaps);
     cfg = c;
     sig = new VS.Signal({
       id: myId,
       role: "viewer",
       getHello: function () { return { caps: myCaps }; },
+      onState: function () { renderStatus(); },
       onMessage: function (m) {
         // settling: the server just restarted and doesn't know the sharer yet -> keep the current connection
         if (m.t === "welcome") { if (m.broadcaster || !m.settling) setBroadcaster(m.broadcaster); }
@@ -452,5 +496,6 @@
       },
     });
     VS.ticker(1000, tick);
+    VS.ticker(500, renderStatus);
   });
 })();

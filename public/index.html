@@ -23,6 +23,9 @@
   #wait .pulse { width: 1.2vw; height: 1.2vw; border-radius: 50%; background: #4fd18b; margin-bottom: 2vw; animation: p 1.6s ease-in-out infinite; }
   @keyframes p { 50% { opacity: .25; } }
   #wait small { margin-top: 1.2vw; font-size: 1.4vw; }
+  #wait.connecting .pulse { background: #f2b84b; animation-duration: .9s; }
+  #wait.offline .pulse { background: #ff6b5b; }
+  #wait #wait-caps { margin-top: 3vw; font-size: 1.3vw; color: #7a828e; }
   #sound {
     position: fixed; right: 2vw; bottom: 2vw; z-index: 3; font: 1.3vw system-ui, sans-serif;
     background: rgba(20,22,26,.85); color: #fff; border: 1px solid #333; border-radius: 999px; padding: .7vw 1.4vw; cursor: pointer;
@@ -41,8 +44,9 @@
 <video id="vb" autoplay muted playsinline></video>
 <div id="wait" class="on">
   <div class="pulse"></div>
-  <b>{{viewer.waiting}}</b>
-  <small>{{viewer.startAt}} <span id="share-url"></span></small>
+  <b id="wait-title">{{viewer.connectingServer}}</b>
+  <small id="wait-detail"></small>
+  <small id="wait-caps">{{viewer.caps.checking}}</small>
 </div>
 <button id="sound" hidden>{{viewer.sound}}</button>
 <div id="fshint">{{viewer.fullscreenHint}}</div>
