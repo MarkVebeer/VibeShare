@@ -31,6 +31,7 @@ Open `/share` on the teacher's computer and share the screen with one click. Eve
 - 🔑 **Optional login for sharing** with a username and password set in Pelican. Only the share page asks for it by default; anyone can watch.
 - 📺 **Always fullscreen** on the TVs: any remote button goes fullscreen, and installed as an app it starts fullscreen.
 - ⏩ **Catch-up:** a display that falls behind live jumps back to live on its own, without a black frame.
+- 🧮 **One encode for all displays:** the teacher's PC encodes the screen once and every display gets the same stream, so adding displays barely adds load. Devices that can't do it fall back to classic WebRTC on their own.
 
 ## How it works
 
@@ -39,6 +40,22 @@ Open `/share` on the teacher's computer and share the screen with one click. Eve
 </p>
 
 The server only introduces the browsers to each other (signaling): who is sharing, who is watching, and which connection goes where. Video never passes through it. The sharer opens one direct connection per viewer (a star topology), because every hop in between would add latency. The server and the proxy therefore need almost no bandwidth, and if they go down, a running share keeps playing.
+
+## One encode for all displays
+
+With classic WebRTC every connection runs its own video encoder, so 6 displays mean 6 encodes on the teacher's PC. The GPU only has a few hardware encoder sessions; after those the encoding falls back to the CPU and the PC chokes, typically after 2–3 displays.
+
+So by default (**Transport: Auto** on the share page) VibeShare encodes once with **WebCodecs** and sends the same encoded frames to every display over the existing peer-to-peer connection (a data channel). Each display decodes them with WebCodecs and shows every frame as soon as it is decoded.
+
+- **Codec choice per display:** each display reports what it can decode; the sharer picks a codec both sides support, hardware first (H264, then VP9, VP8, AV1). Displays on the same codec share one encoder.
+- **Automatic fallback:** a display without WebCodecs (older TV browsers), without a common codec, or whose decoder fails, uses classic WebRTC in the same room. The share page's **Mode** column shows which display uses what.
+- **Slow displays don't slow the others:** a display whose connection backs up skips frames until the next keyframe; the rest keep full speed. A display whose decoder falls behind resets it and continues from a fresh keyframe, back at live.
+- **Audio** still goes as a normal WebRTC track.
+- **Back to the old behaviour:** set **Transport** to "WebRTC (one encode per viewer)" on the share page.
+
+Encoding on the teacher's PC and decoding on a TV are separate capabilities: a PC that can encode doesn't mean a TV can decode. Plain Chromium builds often ship without H264, and older Samsung Tizen browsers predate WebCodecs. Open **`/probe`** on each TV and on the teacher's PC: it shows what the device can decode and encode (hardware or software), runs a short speed test, and lists every device's report at the bottom, so you can read all TVs' results on the teacher's PC. The speed test's encode figure is a rough indicator; the decode figure is the one that matters for a TV.
+
+**Rolling back completely:** the last version without this mode is tagged `v1-webrtc` on GitHub. To return to it, revert the newer commits and push (`git revert --no-commit v1-webrtc..HEAD`, then `git commit` and `git push`). Pelican deploys the push on its own.
 
 ## Quick start (local machine)
 
@@ -244,6 +261,8 @@ On Pelican these are on the **Startup** tab; elsewhere use environment variables
 | The picture stutters or is blurry | Check the **Limit** column on the share page. `cpu` means the sharing computer is too weak, so lower the resolution or frame rate. `bandwidth` means the network is tight. |
 | A push wasn't deployed | The `[deploy]` lines in the console name the failed step; the previous release keeps running. |
 | Exact numbers on the TV | Add `?debug` to the viewer link. |
+| Sharing gets choppy with more than 2–3 displays | Check the **Mode** column: displays on `WebRTC` each cost a separate encode. Open `/probe` on them to see why (no WebCodecs, no common codec), and keep **Transport** on Auto. |
+| A display shows `WebRTC` though it should do one-encode | Its browser can't decode a codec the teacher's PC can encode. `/probe` on both shows the overlap; a Chromium build without H264 still works with VP8/VP9 if the TV decodes those. |
 | A TV is noticeably behind the others | See the **Viewer side** column: a high `lag` with a `cap` means its decoder is the bottleneck. Lower the resolution or fps, or try VP8. |
 | The TV doesn't go fullscreen on open | Browsers need a button press first; press any button, or install the link as an app (see [Fullscreen on the TVs](#fullscreen-on-the-tvs)). |
 | "Too many attempts" on the login page | Wait 10 minutes, or restart the server to clear the lockout. |
@@ -262,7 +281,8 @@ bun scripts/make-icons.ts   # redraw the app icons
 
 ```
 src/          Bun server: HTTP, signaling, login, reverse proxy support, i18n, certificates
-public/       browser code: sharer (sharer.js, abr.js) and viewer (viewer.js)
+public/       browser code: sharer (sharer.js, abr.js, wc-sender.js), viewer (viewer.js, wc-receiver.js),
+              shared (wc-wire.js framing, wc-caps.js codec detection), /probe page
 deploy/       supervisor: automatic deploys, webhook, GitHub status
 pelican/      Pelican egg and install script
 scripts/      icon generator

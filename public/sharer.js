@@ -1,5 +1,8 @@
 // Share page: screen capture -> one direct P2P RTCPeerConnection per viewer (star topology).
+// Video goes either as one shared WebCodecs encode sent over each viewer's data channel
+// ("webcodecs" mode), or as a classic WebRTC video track with its own encode ("webrtc" mode).
 import { PROFILES, autoMaxBitrate, MotionDetector, LinkRate } from "./abr.js";
+import { WcEncoder } from "./wc-sender.js";
 
 const VS = window.VS;
 const t = VS.t;
@@ -15,9 +18,11 @@ let active = false;
 let needClaim = false;
 let motion = null;
 const links = new Map(); // viewerId -> Link
+const debug = /[?&]debug/.test(location.search);
+const wall = () => performance.timeOrigin + performance.now();
 
 // ---------- settings ----------
-const DEFAULTS = { res: "native", fps: "native", maxBitrate: "auto", budget: "0", content: "auto", codec: "auto", audio: false };
+const DEFAULTS = { res: "native", fps: "native", maxBitrate: "auto", budget: "0", content: "auto", codec: "auto", transport: "auto", audio: false };
 const settings = { ...DEFAULTS, ...safeJson(localStorage.getItem("vs.settings")) };
 function safeJson(s) {
   try { return JSON.parse(s) || {}; } catch { return {}; }
@@ -80,6 +85,59 @@ function videoConstraints() {
   return c;
 }
 
+// ---------- one-encode mode (WebCodecs) ----------
+const Caps = window.VSCaps;
+let encCaps = null; // what this PC can encode, detected when sharing starts
+let wcBroken = false; // an encoder failed this session -> classic WebRTC for everyone
+const encoders = new Map(); // codec string -> WcEncoder (viewers on the same codec share one)
+
+async function detectEncoderCaps() {
+  const [w, h] = actualDims();
+  try {
+    encCaps = await Caps.detectEncode(w, h, targetFps());
+  } catch {
+    encCaps = null;
+  }
+}
+
+/** The shared-encode codec for this viewer, or null for classic WebRTC. */
+function chooseFor(link) {
+  if (settings.transport !== "auto" || wcBroken || link.forceRtc || !encCaps || !videoTrack) return null;
+  return Caps.choose(encCaps, link.caps);
+}
+
+function encoderFor(choice) {
+  let e = encoders.get(choice.codec);
+  if (!e) {
+    e = new WcEncoder(videoTrack, choice, { onError: () => onEncoderError(choice.codec) });
+    encoders.set(choice.codec, e);
+  }
+  return e;
+}
+
+function releaseEncoder(link) {
+  for (const [codec, e] of encoders) {
+    e.remove(link);
+    if (e.viewers.size === 0) {
+      e.close(); // frees the hardware encoder session
+      encoders.delete(codec);
+    }
+  }
+}
+
+function onEncoderError(codec) {
+  wcBroken = true;
+  const e = encoders.get(codec);
+  encoders.delete(codec);
+  e?.close();
+  for (const l of links.values()) if (l.mode === "webcodecs") l.rebuild();
+}
+
+function closeEncoders() {
+  for (const e of encoders.values()) e.close();
+  encoders.clear();
+}
+
 // ---------- signaling ----------
 const sig = new VS.Signal({
   id: myId,
@@ -101,9 +159,10 @@ const sig = new VS.Signal({
       case "viewer-joined": {
         if (!active) break;
         const l = links.get(m.id);
-        if (!l) links.set(m.id, new Link(m.id, m.ip));
+        if (!l) links.set(m.id, new Link(m.id, m.ip, m.caps));
         else {
           l.orphanSince = 0;
+          if (m.caps) l.caps = m.caps;
           if (l.pc.connectionState !== "connected") l.rebuild();
         }
         break;
@@ -116,7 +175,7 @@ const sig = new VS.Signal({
         if (!active) break;
         const l = links.get(m.from);
         if (l) l.rebuild({ catchup: !!m.catchup });
-        else links.set(m.from, new Link(m.from, m.ip));
+        else links.set(m.from, new Link(m.from, m.ip, m.caps));
         break;
       }
       case "signal":
@@ -139,8 +198,11 @@ function reconcile(list) {
   const ids = new Set(list.map((v) => v.id));
   for (const v of list) {
     const l = links.get(v.id);
-    if (!l) links.set(v.id, new Link(v.id, v.ip));
-    else l.orphanSince = 0;
+    if (!l) links.set(v.id, new Link(v.id, v.ip, v.caps));
+    else {
+      l.orphanSince = 0;
+      if (v.caps) l.caps = v.caps;
+    }
   }
   for (const [id, l] of links) if (!ids.has(id) && !l.orphanSince) l.orphanSince = performance.now();
 }
@@ -149,9 +211,11 @@ function reconcile(list) {
 let genCounter = 0;
 
 class Link {
-  constructor(id, ip) {
+  constructor(id, ip, caps) {
     this.id = id;
     this.ip = ip;
+    this.caps = caps || null; // the viewer's decoder capabilities
+    this.forceRtc = false; // set when the viewer couldn't decode the shared stream
     this.rate = new LinkRate();
     this.lastRebuild = 0;
     this.build();
@@ -179,18 +243,32 @@ class Link {
       } catch {}
     };
 
-    const prof = currentProfile();
-    this.vt = pc.addTransceiver(videoTrack, {
-      direction: "sendonly",
-      streams: [stream],
-      sendEncodings: [{
-        maxBitrate: Math.round(capBitrate() * prof.frac),
-        maxFramerate: Math.min(targetFps(), prof.fpsCap),
-        priority: "high",
-        networkPriority: "high",
-      }],
-    });
-    applyCodecPrefs(this.vt);
+    const choice = (this.choice = chooseFor(this));
+    this.mode = choice ? "webcodecs" : "webrtc";
+    this.vt = null;
+    this.media = null;
+    if (choice) {
+      // One shared encode: no video track here (that would start a per-viewer encoder), just a
+      // reliable, ordered data channel that carries the encoded frames.
+      const media = (this.media = pc.createDataChannel("media", { negotiated: true, id: 1, ordered: true }));
+      media.binaryType = "arraybuffer";
+      media.onopen = () => { if (this.media === media) encoderFor(choice).add(this); };
+      media.onclose = () => { if (this.media === media) releaseEncoder(this); };
+      media.onmessage = (e) => { if (this.media === media) this.onMedia(e.data); };
+    } else {
+      const prof = currentProfile();
+      this.vt = pc.addTransceiver(videoTrack, {
+        direction: "sendonly",
+        streams: [stream],
+        sendEncodings: [{
+          maxBitrate: Math.round(capBitrate() * prof.frac),
+          maxFramerate: Math.min(targetFps(), prof.fpsCap),
+          priority: "high",
+          networkPriority: "high",
+        }],
+      });
+      applyCodecPrefs(this.vt);
+    }
     if (audioTrack) {
       this.at = pc.addTransceiver(audioTrack, {
         direction: "sendonly",
@@ -213,7 +291,7 @@ class Link {
       if (pc !== this.pc) return;
       await pc.setLocalDescription(offer);
       this.haveAnswer = false;
-      sig.send({ t: "signal", to: this.id, data: { gen: this.gen, sdp: { type: "offer", sdp: pc.localDescription.sdp } } });
+      sig.send({ t: "signal", to: this.id, data: { gen: this.gen, mode: this.mode, sdp: { type: "offer", sdp: pc.localDescription.sdp } } });
     } catch (e) {
       console.warn("offer error", e);
     }
@@ -242,6 +320,22 @@ class Link {
     }
   }
 
+  /** Text messages on the media channel: clock sync, keyframe requests, decoder fallback. */
+  onMedia(data) {
+    if (typeof data !== "string") return;
+    let m;
+    try { m = JSON.parse(data); } catch { return; }
+    if (m.t === "ping") {
+      try { this.media.send(JSON.stringify({ t: "pong", a: m.a, b: wall() })); } catch {}
+    } else if (m.t === "key") {
+      for (const e of encoders.values()) if (e.viewers.has(this)) e.requestKey();
+    } else if (m.t === "fallback") {
+      console.warn(`viewer ${this.id} can't decode the shared stream (${m.reason || "?"}); using classic WebRTC for it`);
+      this.forceRtc = true;
+      this.rebuild();
+    }
+  }
+
   onState() {
     const s = this.pc.connectionState;
     clearTimeout(this.discTimer);
@@ -267,7 +361,9 @@ class Link {
       return;
     }
     this.lastRebuild = now;
-    if (catchup) {
+    if (catchup && this.mode === "webcodecs") {
+      this.closePc(); // the shared stream catches up by itself (keyframe), no parallel connection needed
+    } else if (catchup) {
       const old = this.pc;
       clearTimeout(this.discTimer);
       old.onconnectionstatechange = null;
@@ -281,6 +377,8 @@ class Link {
 
   closePc() {
     clearTimeout(this.discTimer);
+    releaseEncoder(this);
+    this.media = null;
     try { this.pc.close(); } catch {}
   }
 
@@ -312,7 +410,7 @@ class Link {
   }
 
   async apply() {
-    if (!this.haveAnswer || this.setting) return;
+    if (!this.vt || !this.haveAnswer || this.setting) return;
     const prof = currentProfile();
     const budget = Number(settings.budget) > 0 ? (Number(settings.budget) * 1e6) / Math.max(1, links.size) : Infinity;
     const bitrate = Math.round(Math.max(300e3, Math.min(capBitrate() * prof.frac * this.rate.vcap, budget)));
@@ -452,15 +550,17 @@ async function start() {
   if (active && hadAudio === !!audioTrack) {
     // switching the source live: no renegotiation, viewers don't even notice
     for (const l of links.values()) {
-      l.vt.sender.replaceTrack(videoTrack).catch(() => l.rebuild());
+      l.vt?.sender.replaceTrack(videoTrack).catch(() => l.rebuild());
       if (audioTrack) l.at?.sender.replaceTrack(audioTrack).catch(() => l.rebuild());
     }
+    for (const e of encoders.values()) e.setTrack(videoTrack);
   } else if (active) {
     for (const l of links.values()) l.rebuild();
   }
   oldStream?.getTracks().forEach((t) => t.stop());
 
   if (!active) {
+    await detectEncoderCaps(); // before the connections are built: decides webcodecs vs webrtc
     active = true;
     // -> the server answers with the viewer list, and the connections are built from it.
     // If the socket is down right now, the next hello carries the claim.
@@ -474,6 +574,7 @@ function stop(sendRelease) {
   active = false;
   for (const l of links.values()) l.close();
   links.clear();
+  closeEncoders();
   motion?.stop();
   motion = null;
   stream?.getTracks().forEach((t) => t.stop());
@@ -498,6 +599,12 @@ VS.ticker(1000, async () => {
   const prof = currentProfile();
   if (videoTrack && videoTrack.contentHint !== prof.hint) videoTrack.contentHint = prof.hint;
   await Promise.all([...links.values()].map((l) => l.tick()));
+  const budget = Number(settings.budget) > 0 ? Number(settings.budget) * 1e6 : Infinity;
+  for (const e of encoders.values()) {
+    const bitrate = Math.round(Math.max(300e3, Math.min(capBitrate() * prof.frac, budget / Math.max(1, e.viewers.size))));
+    e.setTarget({ bitrate, fps: Math.min(targetFps(), prof.fpsCap), hint: prof.hint });
+    e.sample();
+  }
   renderStats();
 });
 
@@ -520,26 +627,32 @@ function renderStats() {
     ? `<span class="chip">${w}×${h} @ ${targetFps()} fps</span>
        <span class="chip">${t("chip.ceiling", { v: VS.fmtBps(capBitrate()) })}</span>
        <span class="chip ${motion?.level === "high" ? "hot" : ""}">${t("chip.content", { v: t(prof.labelKey) })}${settings.content === "auto" && motion ? ` (${motion.rate.toFixed(1)}/s, ${(motion.area * 100).toFixed(0)}%)` : ""}</span>
-       <span class="chip">${t("chip.viewers", { n: links.size })}</span>`
+       <span class="chip">${t("chip.viewers", { n: links.size })}</span>
+       ${encoders.size ? `<span class="chip ok">${t("chip.encoders", { n: encoders.size, v: [...encoders.values()].reduce((a, e) => a + e.viewers.size, 0) })}</span>` : ""}`
     : "";
   const rows = [...links.values()].map((l) => {
     const i = l.rate.info;
     const fb = i.fb;
+    const enc = l.mode === "webcodecs" ? [...encoders.values()].find((e) => e.viewers.has(l)) : null;
+    const mode = l.mode === "webcodecs"
+      ? `WebCodecs · ${l.choice.label}${l.choice.encHw ? " hw" : ""}`
+      : `WebRTC${i.encoder ? " · " + i.encoder : ""}`;
     return `<tr>
       <td>${l.id.slice(0, 6)}</td>
       <td class="${l.pc.connectionState === "connected" ? "ok" : "warn"}">${l.pc.connectionState}</td>
+      <td class="${l.mode === "webcodecs" ? "ok" : ""}">${mode}</td>
       <td>${i.path || "–"}</td>
-      <td>${VS.fmtBps(i.bitrate)} / ${VS.fmtBps(l.applied.bitrate)}</td>
-      <td>${i.w ? `${i.w}×${i.h}` : "–"}</td>
-      <td>${i.fps ?? "–"}</td>
+      <td>${enc ? `${VS.fmtBps(enc.stats.kbps * 1000)} (shared)` : `${VS.fmtBps(i.bitrate)} / ${VS.fmtBps(l.applied.bitrate)}`}</td>
+      <td>${enc ? `${enc.width}×${enc.height}` : i.w ? `${i.w}×${i.h}` : "–"}</td>
+      <td>${enc ? enc.stats.fps : i.fps ?? "–"}</td>
       <td>${i.rtt != null ? (i.rtt * 1000).toFixed(0) + " ms" : "–"}</td>
       <td>${i.loss != null ? (i.loss * 100).toFixed(1) + "%" : "–"}</td>
-      <td>${(l.rate.vcap * 100).toFixed(0)}%</td>
-      <td>${i.limit || "–"}</td>
+      <td>${l.mode === "webcodecs" ? "–" : (l.rate.vcap * 100).toFixed(0) + "%"}</td>
+      <td>${l.mode === "webcodecs" ? (l.wc?.dropped ? `skip ${l.wc.dropped}` : "–") : i.limit || "–"}</td>
       <td class="${fb?.behind ? "warn" : ""}">${fb ? `${fb.fps} fps · lag ${fb.lag ?? "–"} ms · drop ${fb.dropped}` : "–"}${i.fpsCap && i.fpsCap !== Infinity ? ` · cap ${i.fpsCap} fps` : ""}${l.catchups ? ` · ↻${l.catchups}` : ""}</td>
     </tr>`;
   });
-  $("#viewers tbody").innerHTML = rows.join("") || `<tr><td colspan="11" class="muted">${t("table.empty")}</td></tr>`;
+  $("#viewers tbody").innerHTML = rows.join("") || `<tr><td colspan="12" class="muted">${t("table.empty")}</td></tr>`;
 }
 
 function fillSelect(sel, options, value) {
@@ -558,16 +671,17 @@ function buildSettingsUi() {
   fillSelect($("#budget"), [["0", t("opt.budgetNone")], ...[10, 20, 50, 100, 200, 500].map((m) => [String(m), t("opt.budgetTotal", { m })])], settings.budget);
   fillSelect($("#content"), [["auto", t("opt.contentAuto")], ["text", t("opt.contentText")], ["video", t("opt.contentVideo")]], settings.content);
   fillSelect($("#codec"), [["auto", "Auto (H264)"], ["H264", "H264"], ["VP8", "VP8"], ["VP9", "VP9"], ["AV1", "AV1"]], settings.codec);
+  fillSelect($("#transport"), [["auto", t("opt.transportAuto")], ["webrtc", t("opt.transportRtc")]], settings.transport);
   $("#audio").checked = !!settings.audio;
 }
 
-for (const id of ["res", "fps", "maxBitrate", "budget", "content", "codec", "audio"]) {
+for (const id of ["res", "fps", "maxBitrate", "budget", "content", "codec", "transport", "audio"]) {
   $("#" + id).addEventListener("change", async (e) => {
     settings[id] = e.target.type === "checkbox" ? e.target.checked : e.target.value;
     saveSettings();
     if (!active) return;
     if (id === "res" || id === "fps") await videoTrack.applyConstraints(videoConstraints()).catch((err) => console.warn(err));
-    if (id === "codec") for (const l of links.values()) l.rebuild();
+    if (id === "codec" || id === "transport") for (const l of links.values()) l.rebuild();
     if (id === "audio") setStatus(t("status.audioNext"), "");
     for (const l of links.values()) l.apply();
   });
@@ -594,6 +708,16 @@ $("#copy").addEventListener("click", () => navigator.clipboard?.writeText(viewer
 if (!window.isSecureContext || !navigator.mediaDevices?.getDisplayMedia) {
   setStatus(t("status.needHttps"), "warn");
   $("#start").disabled = true;
+}
+
+// ?debug: handles for testing from the console
+if (debug) {
+  window.__vs = {
+    encoders: () => [...encoders.values()].map((e) => ({ codec: e.choice.codec, hw: e.choice.encHw, viewers: e.viewers.size, ...e.stats })),
+    links: () => [...links.values()].map((l) => ({ id: l.id, mode: l.mode, videoSender: !!l.vt, dropped: l.wc?.dropped ?? 0 })),
+    encCaps: () => encCaps,
+    throttle: (id, ms) => { const l = links.get(id); if (l?.wc) l.wc.throttleUntil = performance.now() + ms; },
+  };
 }
 
 buildSettingsUi();

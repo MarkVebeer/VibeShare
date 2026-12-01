@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{probe.title}}</title>
+<style>
+  :root { --bg: #0d0f12; --panel: #161a20; --line: #262c35; --text: #e8ebf0; --muted: #8a93a1; --accent: #4fd18b; --warn: #f2b84b; --bad: #ff6b5b; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 28px 22px 60px; }
+  h1 { font-size: 22px; margin: 0 0 6px; display: flex; align-items: center; gap: 10px; }
+  h1 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+  .intro { color: var(--muted); margin: 0 0 22px; max-width: 70ch; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  h2 { font-size: 12px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); margin: 0 0 12px; }
+  .verdict { font-size: 17px; font-weight: 600; margin: 0 0 8px; }
+  .verdict.yes { color: var(--accent); } .verdict.no { color: var(--warn); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; }
+  .hw { color: var(--accent); } .sw { color: var(--warn); } .no { color: var(--muted); }
+  .mono { font: 12px ui-monospace, Consolas, monospace; color: var(--muted); word-break: break-all; }
+  .muted { color: var(--muted); }
+  .wide { grid-column: 1 / -1; }
+</style>
+</head>
+<body>
+<main>
+  <h1><span class="dot"></span>{{probe.heading}}</h1>
+  <p class="intro">{{probe.intro}}</p>
+
+  <div class="grid">
+    <section>
+      <h2>{{probe.asViewer}}</h2>
+      <p class="verdict" id="v-view">{{probe.running}}</p>
+      <table id="t-dec"><thead><tr><th>Codec</th><th>{{probe.decode}}</th></tr></thead><tbody></tbody></table>
+    </section>
+    <section>
+      <h2>{{probe.asSharer}}</h2>
+      <p class="verdict" id="v-share">{{probe.running}}</p>
+      <table id="t-enc"><thead><tr><th>Codec</th><th>{{probe.encode}}</th></tr></thead><tbody></tbody></table>
+    </section>
+    <section class="wide">
+      <h2>{{probe.bench}}</h2>
+      <p id="bench" class="muted">{{probe.running}}</p>
+      <p class="mono" id="ua"></p>
+    </section>
+    <section class="wide">
+      <h2>{{probe.results}}</h2>
+      <table id="t-res"><thead><tr><th>{{probe.when}}</th><th>{{probe.device}}</th><th>{{probe.asViewer}}</th><th>{{probe.asSharer}}</th><th>{{probe.bench}}</th></tr></thead><tbody></tbody></table>
+    </section>
+  </div>
+</main>
+<script src="/common.js"></script>
+<script src="/wc-caps.js"></script>
+<script>
+(async function () {
+  var t = VS.t, C = window.VSCaps, $ = function (s) { return document.querySelector(s); };
+  var W = 1920, H = 1080;
+  $("#ua").textContent = navigator.userAgent;
+
+  var cell = function (f) {
+    if (!f) return '<span class="no">' + t("probe.no") + "</span>";
+    return f.hw ? '<span class="hw">' + t("probe.hw") + "</span>" : '<span class="sw">' + t("probe.sw") + "</span>";
+  };
+  var list = function (fams) {
+    return C.FAMILIES.filter(function (f) { return fams[f.id]; }).map(function (f) { return f.label + (fams[f.id].hw ? " (hw)" : ""); }).join(", ");
+  };
+  var summary = function (caps) { return caps && caps.webcodecs && Object.keys(caps.families).length ? list(caps.families) : "–"; };
+
+  var dec = await C.detectDecode(W, H);
+  var enc = await C.detectEncode(W, H, 60);
+  $("#t-dec tbody").innerHTML = C.FAMILIES.map(function (f) { return "<tr><td>" + f.label + "</td><td>" + cell(dec.families[f.id]) + "</td></tr>"; }).join("");
+  $("#t-enc tbody").innerHTML = C.FAMILIES.map(function (f) { return "<tr><td>" + f.label + "</td><td>" + cell(enc.families[f.id]) + "</td></tr>"; }).join("");
+
+  var canView = dec.webcodecs && Object.keys(dec.families).length > 0;
+  $("#v-view").textContent = canView ? t("probe.viewYes", { codecs: list(dec.families) }) : t("probe.viewNo");
+  $("#v-view").className = "verdict " + (canView ? "yes" : "no");
+  var canShare = enc.webcodecs && enc.processor && Object.keys(enc.families).length > 0;
+  $("#v-share").textContent = canShare ? t("probe.shareYes", { codecs: list(enc.families) }) : t("probe.shareNo");
+  $("#v-share").className = "verdict " + (canShare ? "yes" : "no");
+
+  // Benchmark: encode a moving 1080p picture for 2 s with the best codec, then decode the result.
+  var bench = null;
+  var best = C.FAMILIES.map(function (f) { return enc.families[f.id] && dec.families[f.id] ? { f: f, e: enc.families[f.id] } : null; })
+    .filter(Boolean).sort(function (a, b) { return (b.e.hw ? 1 : 0) - (a.e.hw ? 1 : 0); })[0];
+  if (best) {
+    try { bench = await runBench(best.e.codec, best.f.label); } catch (e) { bench = { error: String(e && e.message) }; }
+    $("#bench").textContent = bench.error ? bench.error : t("probe.benchResult", { codec: bench.label, enc: bench.encFps, dec: bench.decFps, ms: bench.decMs });
+  } else {
+    $("#bench").textContent = t("probe.benchSkip");
+  }
+
+  // A hardware encoder in realtime mode can hold its last frames forever, so flush() may never
+  // resolve; never wait on it for more than a moment.
+  function settle(p, ms) { return Promise.race([p.catch(function () {}), new Promise(function (r) { setTimeout(r, ms); })]); }
+
+  async function runBench(codec, label) {
+    // Raw I420 frames with a moving block: cheap to produce, so the test measures the encoder,
+    // not a canvas copy.
+    var buf = new Uint8Array(W * H * 3 / 2);
+    buf.fill(40, 0, W * H);
+    buf.fill(128, W * H);
+    var block = function (i, val) {
+      var x0 = (i * 24) % (W - 256), y0 = (i * 9) % (H - 256);
+      for (var y = y0; y < y0 + 256; y++) buf.fill(val, y * W + x0, y * W + x0 + 256);
+    };
+    var chunks = [];
+    var e = new VideoEncoder({ output: function (c) { var d = new Uint8Array(c.byteLength); c.copyTo(d); chunks.push({ type: c.type, timestamp: c.timestamp, data: d }); }, error: function () {} });
+    var cfg = { codec: codec, width: W, height: H, bitrate: 8000000, framerate: 60, latencyMode: "realtime" };
+    if (codec.indexOf("avc1") === 0) cfg.avc = { format: "annexb" };
+    e.configure(cfg);
+    var t0 = performance.now(), i = 0;
+    while (performance.now() - t0 < 2000) {
+      if (i > 0) block(i - 1, 40);
+      block(i, 235);
+      var vf = new VideoFrame(buf, { format: "I420", codedWidth: W, codedHeight: H, timestamp: i * 16667 });
+      e.encode(vf, { keyFrame: i % 120 === 0 });
+      vf.close();
+      i++;
+      await new Promise(function (r) { setTimeout(r, e.encodeQueueSize > 3 ? 4 : 0); });
+    }
+    await settle(e.flush(), 1000);
+    var encFps = Math.round(chunks.length / ((performance.now() - t0) / 1000));
+    e.close();
+    var decoded = 0;
+    var d = new VideoDecoder({ output: function (f) { decoded++; f.close(); }, error: function () {} });
+    d.configure({ codec: codec, codedWidth: W, codedHeight: H, optimizeForLatency: true });
+    var t1 = performance.now();
+    for (var k = 0; k < chunks.length; k++) d.decode(new EncodedVideoChunk(chunks[k]));
+    await settle(d.flush(), 5000);
+    var secs = (performance.now() - t1) / 1000;
+    d.close();
+    return { label: label, encFps: encFps, decFps: Math.round(decoded / secs), decMs: decoded ? Math.round((secs * 1000) / decoded * 10) / 10 : 0 };
+  }
+
+  // Report to the server, then show what other devices reported
+  var report = { ua: navigator.userAgent, view: summary(dec), share: canShare ? list(enc.families) : "–", bench: bench && !bench.error ? bench : null };
+  try { await fetch("/probe/results", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(report) }); } catch (e) {}
+  async function showResults() {
+    try {
+      var rows = await (await fetch("/probe/results", { cache: "no-store" })).json();
+      $("#t-res tbody").innerHTML = rows.length ? rows.map(function (r) {
+        var b = r.bench ? r.bench.label + ": enc " + r.bench.encFps + " / dec " + r.bench.decFps + " fps" : "–";
+        var esc = function (s) { return String(s).replace(/[&<>]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]; }); };
+        return "<tr><td>" + new Date(r.at).toLocaleTimeString() + "</td><td class=\"mono\">" + esc(r.ip) + "<br>" + esc(r.ua).slice(0, 140) + "</td><td>" + esc(r.view) + "</td><td>" + esc(r.share) + "</td><td>" + esc(b) + "</td></tr>";
+      }).join("") : '<tr><td colspan="5" class="muted">' + t("probe.none") + "</td></tr>";
+    } catch (e) {}
+  }
+  showResults();
+  setInterval(showResults, 5000);
+})();
+</script>
+</body>
+</html>

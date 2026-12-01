@@ -64,7 +64,9 @@
   }
 
   function closeConn(c) {
-    if (c) { try { c.pc.close(); } catch (e) {} }
+    if (!c) return;
+    if (c.wc) c.wc.close();
+    try { c.pc.close(); } catch (e) {}
   }
 
   function closeAll() {
@@ -75,17 +77,34 @@
     endCatchup();
   }
 
-  function newConn(from, gen) {
-    var c = { pc: null, dc: null, gen: gen, from: from, cands: [] };
+  function newConn(from, gen, mode) {
+    var c = { pc: null, dc: null, gen: gen, from: from, cands: [], mode: mode === "webcodecs" ? "webcodecs" : "webrtc", wc: null };
     var p = (c.pc = new RTCPeerConnection({ iceServers: cfg.iceServers, bundlePolicy: "max-bundle", rtcpMuxPolicy: "require" }));
     try {
       c.dc = p.createDataChannel("ctl", { negotiated: true, id: 0, ordered: false, maxRetransmits: 0 });
       c.dc.onmessage = function () { if (c === cur) lastAlive = now(); };
     } catch (e) {}
+    if (c.mode === "webcodecs") {
+      // One shared encode: video arrives as encoded frames on the "media" channel, we decode it.
+      var media = p.createDataChannel("media", { negotiated: true, id: 1, ordered: true });
+      c.wc = new VS.WcReceiver({
+        onStream: function (stream) { if (c === cur || c === nxt) attach(stream, c); },
+        onFallback: function () { /* the sharer switches this viewer to classic WebRTC and sends a new offer */ },
+      });
+      c.wc.attach(media);
+    }
     p.ontrack = function (e) {
       // minimal jitter buffer = minimal latency
       try { e.receiver.jitterBufferTarget = 0; } catch (err) {}
       try { e.receiver.playoutDelayHint = 0; } catch (err) {}
+      if (c.wc) {
+        // audio still comes as a normal WebRTC track; it joins the decoded video's stream
+        if (e.track.kind === "audio") {
+          c.wc.addAudio(e.track);
+          if (c.wc.streamShown) updateSound(c.wc.stream);
+        }
+        return;
+      }
       attach(e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]), c);
     };
     p.onicecandidate = function (e) {
@@ -164,10 +183,10 @@
           if (catchupTimer && cur && cur.from === m.from) {
             // make before break: keep cur on screen while the fresh connection comes up
             closeConn(nxt);
-            c = nxt = newConn(m.from, d.gen);
+            c = nxt = newConn(m.from, d.gen, d.mode);
           } else {
             closeAll();
-            c = cur = newConn(m.from, d.gen);
+            c = cur = newConn(m.from, d.gen, d.mode);
           }
         }
         await c.pc.setRemoteDescription(d.sdp);
@@ -264,7 +283,13 @@
     if (silent > 120000 && serverUp) location.reload();
 
     var c = cur;
-    if (c && c.pc.connectionState === "connected") {
+    if (c && c.wc && c.pc.connectionState === "connected") {
+      // one-encode mode: the receiver measures itself and catches up on its own (keyframe)
+      var wfb = c.wc.stats();
+      lagEma = c.wc.lagEma;
+      fbInfo = wfb;
+      if (c.dc && c.dc.readyState === "open") { try { c.dc.send(JSON.stringify({ fb: wfb })); } catch (e) {} }
+    } else if (c && c.pc.connectionState === "connected") {
       try {
         var stats = await c.pc.getStats();
         if (c !== cur) return;
@@ -386,16 +411,39 @@
     window.__vs = {
       catchup: startCatchup,
       state: function () {
-        return { gen: cur && cur.gen, catchingUp: !!catchupTimer, next: !!nxt, lagMs: Math.round(lagEma), catchups: catchups.length };
+        return { gen: cur && cur.gen, mode: cur && cur.mode, catchingUp: !!catchupTimer, next: !!nxt, lagMs: Math.round(lagEma), catchups: catchups.length, caps: myCaps };
       },
+      wcFail: function () { if (cur && cur.wc) cur.wc.fallback("debug"); },
     };
   }
 
-  VS.getConfig().then(function (c) {
+  // ---- what this device can decode (one-encode mode), cached per browser ----
+  var myCaps = null;
+  function getCaps() {
+    var none = { webcodecs: false, families: {} };
+    if (/[?&]transport=webrtc/.test(location.search) || !root().VSCaps || typeof root().VideoDecoder !== "function") return Promise.resolve(none);
+    var key = "vs.caps.v1";
+    try {
+      var cached = JSON.parse(localStorage.getItem(key) || "null");
+      if (cached && cached.ua === navigator.userAgent && Date.now() - cached.at < 86400000) return Promise.resolve(cached.caps);
+    } catch (e) {}
+    var detect = root().VSCaps.detectDecode(1920, 1080).then(function (caps) {
+      try { localStorage.setItem(key, JSON.stringify({ ua: navigator.userAgent, at: Date.now(), caps: caps })); } catch (e) {}
+      return caps;
+    }, function () { return none; });
+    // never hold up the picture for long: classic WebRTC if detection is slow
+    return Promise.race([detect, new Promise(function (r) { setTimeout(function () { r(none); }, 5000); })]);
+  }
+  function root() { return window; }
+
+  Promise.all([VS.getConfig(), getCaps()]).then(function (res) {
+    var c = res[0];
+    myCaps = res[1];
     cfg = c;
     sig = new VS.Signal({
       id: myId,
       role: "viewer",
+      getHello: function () { return { caps: myCaps }; },
       onMessage: function (m) {
         // settling: the server just restarted and doesn't know the sharer yet -> keep the current connection
         if (m.t === "welcome") { if (m.broadcaster || !m.settling) setBroadcaster(m.broadcaster); }

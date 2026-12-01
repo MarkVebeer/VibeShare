@@ -84,6 +84,7 @@
         <label for="maxBitrate">{{share.maxBitrate}}</label><select id="maxBitrate"></select>
         <label for="budget">{{share.budget}}</label><select id="budget"></select>
         <label for="content">{{share.content}}</label><select id="content"></select>
+        <label for="transport">{{share.transport}}</label><select id="transport"></select>
         <label for="codec">{{share.codec}}</label><select id="codec"></select>
         <label for="audio">{{share.audio}}</label><div><input type="checkbox" id="audio"></div>
       </div>
@@ -95,13 +96,15 @@
     <h2>{{share.viewers}}</h2>
     <div class="tablewrap">
       <table id="viewers">
-        <thead><tr><th>{{col.id}}</th><th>{{col.state}}</th><th>{{col.path}}</th><th>{{col.bitrate}}</th><th>{{col.res}}</th><th>{{col.fps}}</th><th>{{col.rtt}}</th><th>{{col.loss}}</th><th>{{col.vcap}}</th><th>{{col.limit}}</th><th>{{col.viewerSide}}</th></tr></thead>
+        <thead><tr><th>{{col.id}}</th><th>{{col.state}}</th><th>{{col.mode}}</th><th>{{col.path}}</th><th>{{col.bitrate}}</th><th>{{col.res}}</th><th>{{col.fps}}</th><th>{{col.rtt}}</th><th>{{col.loss}}</th><th>{{col.vcap}}</th><th>{{col.limit}}</th><th>{{col.viewerSide}}</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
   </section>
 </main>
 <script src="/common.js"></script>
+<script src="/wc-wire.js"></script>
+<script src="/wc-caps.js"></script>
 <script type="module" src="/sharer.js"></script>
 </body>
 </html>

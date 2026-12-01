@@ -23,8 +23,39 @@ const PAGES: Record<string, string> = {
   "/": "index.html",
   "/share": "share.html",
   "/clock": "clock.html",
+  "/probe": "probe.html",
 };
-const PUBLIC_ASSETS = new Set(["/manifest.webmanifest", "/icon-192.png", "/icon-512.png"]);
+// Open even when every page needs a login: app manifest/icons (fetched without cookies), and the
+// /probe diagnostics page with the two scripts it needs, so a TV can be checked before signing in.
+const PUBLIC_ASSETS = new Set(["/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/probe", "/probe/results", "/common.js", "/wc-caps.js"]);
+
+/** Recent /probe reports (in memory): what each device can encode/decode. */
+const probeResults: Record<string, unknown>[] = [];
+async function handleProbeResults(req: Request, ip: string): Promise<Response> {
+  if (req.method === "POST") {
+    const text = await req.text();
+    if (text.length > 8192) return new Response("too large", { status: 413 });
+    let body: any;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return new Response("bad json", { status: 400 });
+    }
+    const str = (v: unknown, n: number) => String(v ?? "").slice(0, n);
+    const b = body?.bench;
+    probeResults.unshift({
+      at: Date.now(),
+      ip,
+      ua: str(body?.ua, 400),
+      view: str(body?.view, 200),
+      share: str(body?.share, 200),
+      bench: b ? { label: str(b.label, 20), encFps: Number(b.encFps) || 0, decFps: Number(b.decFps) || 0, decMs: Number(b.decMs) || 0 } : null,
+    });
+    probeResults.length = Math.min(probeResults.length, 20);
+    return new Response(null, { status: 204 });
+  }
+  return Response.json(probeResults, { headers: { "Cache-Control": "no-store" } });
+}
 const startedAt = Date.now();
 
 // Pages are immutable within a release, so each (page, language) is rendered once.
@@ -110,6 +141,7 @@ function makeFetch(isTls: boolean, internal = false) {
         { headers: { "Cache-Control": "no-store" } },
       );
     }
+    if (path === "/probe/results") return handleProbeResults(req, ip);
     if (path === "/health") {
       return Response.json(
         { ok: true, uptime: Math.round((Date.now() - startedAt) / 1000), build: config.buildSha || null },

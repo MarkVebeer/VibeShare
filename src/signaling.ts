@@ -15,8 +15,20 @@ type Client = {
   role: Role;
   ws: ServerWebSocket<WsData> | null;
   ip: string;
+  /** A viewer's video decoding capabilities (one-encode mode); relayed to the sharer as is. */
+  caps?: unknown;
   leaveTimer?: ReturnType<typeof setTimeout>;
 };
+
+/** Accepts a small caps object from a viewer; anything big or odd is dropped. */
+function sanitizeCaps(caps: unknown): unknown {
+  if (!caps || typeof caps !== "object") return undefined;
+  try {
+    return JSON.stringify(caps).length <= 4096 ? caps : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 const clients = new Map<string, Client>();
 let broadcaster: string | null = null;
@@ -50,7 +62,7 @@ function claim(id: string) {
     toViewers({ t: "broadcaster", id });
   }
   // Always send the viewer list; the sharer reconciles its peer connections against it.
-  send(clients.get(id), { t: "viewers", list: viewers().map((v) => ({ id: v.id, ip: v.ip })) });
+  send(clients.get(id), { t: "viewers", list: viewers().map((v) => ({ id: v.id, ip: v.ip, caps: v.caps })) });
 }
 
 function release(id: string) {
@@ -83,10 +95,11 @@ function onHello(ws: ServerWebSocket<WsData>, msg: any) {
     clients.set(id, c);
   }
   ws.data.id = id;
+  if (role === "viewer" && msg.caps !== undefined) c.caps = sanitizeCaps(msg.caps);
 
   if (role === "viewer") {
     send(c, { t: "welcome", id, broadcaster, settling: settling() });
-    if (broadcaster) send(clients.get(broadcaster), { t: "viewer-joined", id, ip: c.ip });
+    if (broadcaster) send(clients.get(broadcaster), { t: "viewer-joined", id, ip: c.ip, caps: c.caps });
   } else {
     send(c, { t: "welcome", id, broadcaster, settling: settling() });
     // A fresh claim that couldn't be sent (the socket wasn't open when the user pressed start) takes over.
@@ -141,7 +154,7 @@ export const websocket: WebSocketHandler<WsData> = {
         break;
       }
       case "request-offer":
-        if (broadcaster) send(clients.get(broadcaster), { t: "request-offer", from: id, ip: me.ip, catchup: !!msg.catchup });
+        if (broadcaster) send(clients.get(broadcaster), { t: "request-offer", from: id, ip: me.ip, caps: me.caps, catchup: !!msg.catchup });
         break;
     }
   },
