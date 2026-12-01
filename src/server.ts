@@ -3,6 +3,7 @@ import type { Server } from "bun";
 import { config } from "./config";
 import { ensureCerts, lanIPv4s } from "./certs";
 import { clientIp, isLocalHost, isSecureRequest } from "./http";
+import { isLang, renderPage, type Lang } from "./i18n";
 import { websocket, status, type WsData } from "./signaling";
 
 const PUBLIC = join(import.meta.dir, "..", "public");
@@ -13,11 +14,25 @@ const PAGES: Record<string, string> = {
 };
 const startedAt = Date.now();
 
+// Pages are immutable within a release, so each (page, language) is rendered once.
+const pageCache = new Map<string, string>();
+async function page(file: string, lang: Lang): Promise<Response> {
+  const key = `${file}:${lang}`;
+  let html = pageCache.get(key);
+  if (html === undefined) {
+    html = renderPage(await Bun.file(join(PUBLIC, file)).text(), lang);
+    pageCache.set(key, html);
+  }
+  return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" } });
+}
+
 function makeFetch(isTls: boolean) {
   return async (req: Request, server: Server<WsData>) => {
     const url = new URL(req.url);
     const path = url.pathname;
     const peer = server.requestIP(req)?.address || "";
+    const q = url.searchParams.get("lang");
+    const lang: Lang = isLang(q) ? q : config.language;
 
     if (path === "/ws") {
       const ip = clientIp(req.headers, peer, config.trustProxy);
@@ -26,7 +41,7 @@ function makeFetch(isTls: boolean) {
     }
     if (path === "/config") {
       return Response.json(
-        { iceServers: config.iceServers, httpPort: config.httpPort, httpsPort: config.httpsPort, publicUrl: config.publicUrl },
+        { iceServers: config.iceServers, httpPort: config.httpPort, httpsPort: config.httpsPort, publicUrl: config.publicUrl, lang },
         { headers: { "Cache-Control": "no-store" } },
       );
     }
@@ -36,17 +51,20 @@ function makeFetch(isTls: boolean) {
         { headers: { "Cache-Control": "no-store" } },
       );
     }
-    // Deploy webhook / státusz: a supervisor belső portjára továbbítjuk.
+    // Deploy webhook and status live in the supervisor; forward to its internal port.
     if (path.startsWith("/__deploy/")) return forwardToSupervisor(req, url);
 
-    // A megosztáshoz secure context kell: HTTP-ről átdobjuk HTTPS-re (proxy mögött a PUBLIC_URL-re).
+    // Screen capture needs a secure context: send plain HTTP to HTTPS (PUBLIC_URL behind a proxy).
     if (path === "/share" && !isLocalHost(url.hostname) && !isSecureRequest(req.headers, isTls, peer, config.trustProxy)) {
-      if (config.publicUrl.startsWith("https://")) return Response.redirect(`${config.publicUrl}/share`, 302);
-      if (config.httpsPort) return Response.redirect(`https://${url.hostname}:${config.httpsPort}/share`, 302);
+      const keep = isLang(q) ? `?lang=${q}` : "";
+      if (config.publicUrl.startsWith("https://")) return Response.redirect(`${config.publicUrl}/share${keep}`, 302);
+      if (config.httpsPort) return Response.redirect(`https://${url.hostname}:${config.httpsPort}/share${keep}`, 302);
     }
 
-    const rel = PAGES[path] ?? normalize(path).replace(/^[\\/]+/, "");
-    if (rel.includes("..")) return new Response("no", { status: 400 });
+    if (PAGES[path]) return page(PAGES[path], lang);
+
+    const rel = normalize(path).replace(/^[\\/]+/, "");
+    if (rel.includes("..") || rel.endsWith(".html")) return new Response("not found", { status: 404 });
     const file = Bun.file(join(PUBLIC, rel));
     if (!(await file.exists())) return new Response("not found", { status: 404 });
     return new Response(file, { headers: { "Cache-Control": "no-cache" } });
@@ -68,11 +86,11 @@ async function forwardToSupervisor(req: Request, url: URL) {
   }
 }
 
-// ---------- szerverek indítása ----------
+// ---------- listeners ----------
 
 const servers: Server<WsData>[] = [];
 
-/** Bind újrapróbálással: deploy átváltáskor a régi release épp engedi el a portot. */
+/** Binds with retries: during a deploy switch the previous release is just releasing the port. */
 async function serveWithRetry(opts: Parameters<typeof Bun.serve<WsData>>[0], label: string) {
   for (let attempt = 0; ; attempt++) {
     try {
@@ -81,7 +99,7 @@ async function serveWithRetry(opts: Parameters<typeof Bun.serve<WsData>>[0], lab
       return s;
     } catch (err) {
       if (attempt >= 100) throw err;
-      if (attempt === 0) console.log(`[app] ${label} port foglalt, várok…`);
+      if (attempt === 0) console.log(`[app] ${label} port is busy, waiting…`);
       await Bun.sleep(100);
     }
   }
@@ -111,17 +129,17 @@ async function listenPublic() {
 }
 
 function printUrls() {
-  console.log(`\n  VibeShare fut (port ${config.httpPort})\n`);
+  console.log(`\n  VibeShare is running (port ${config.httpPort}, language ${config.language})\n`);
   if (config.publicUrl) {
-    console.log(`  Nézés (TV):  ${config.publicUrl}/`);
-    console.log(`  Megosztás:   ${config.publicUrl}/share\n`);
+    console.log(`  Watch (TV):  ${config.publicUrl}/`);
+    console.log(`  Share:       ${config.publicUrl}/share\n`);
     return;
   }
   const ips = lanIPv4s();
-  console.log("  Nézés (TV-re ezt mentsd el):");
+  console.log("  Watch (save this link on the TV):");
   for (const ip of ips) console.log(`    http://${ip}:${config.httpPort}/`);
-  console.log("\n  Megosztás indítása:");
-  console.log(`    http://localhost:${config.httpPort}/share   (ezen a gépen)`);
+  console.log("\n  Start sharing:");
+  console.log(`    http://localhost:${config.httpPort}/share   (on this machine)`);
   if (config.httpsPort) for (const ip of ips) console.log(`    https://${ip}:${config.httpsPort}/share`);
   console.log("");
 }
@@ -130,8 +148,8 @@ let stopping = false;
 function shutdown(reason: string) {
   if (stopping) return;
   stopping = true;
-  console.log(`[app] leállás (${reason})`);
-  // A WS kliensek azonnal újracsatlakoznak az új release-hez; a P2P média közben megy tovább.
+  console.log(`[app] shutting down (${reason})`);
+  // WebSocket clients reconnect to the next release right away; P2P video keeps flowing meanwhile.
   for (const s of servers) s.stop(true);
   setTimeout(() => process.exit(0), 50);
 }
@@ -139,15 +157,15 @@ process.on("SIGINT", () => shutdown("SIGINT"));
 process.on("SIGTERM", () => shutdown("SIGTERM"));
 
 if (config.supervised) {
-  // Belső health port a supervisornak; a publikus portot csak akkor nyitjuk, amikor az átváltás jön.
+  // Internal health port for the supervisor; the public port opens only when the switch comes.
   if (config.internalPort) {
-    await serveWithRetry({ port: config.internalPort, hostname: "127.0.0.1", fetch: makeFetch(false), websocket }, "belső");
+    await serveWithRetry({ port: config.internalPort, hostname: "127.0.0.1", fetch: makeFetch(false), websocket }, "internal");
   }
   process.on("message", (m: any) => {
     if (m?.type === "listen") listenPublic();
     else if (m?.type === "shutdown") shutdown("supervisor");
   });
-  console.log(`[app] kész, várom a supervisor jelét (health: 127.0.0.1:${config.internalPort})`);
+  console.log(`[app] ready, waiting for the supervisor (health: 127.0.0.1:${config.internalPort})`);
 } else {
   await listenPublic();
 }

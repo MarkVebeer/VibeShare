@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="hu">
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VibeShare – Megosztás</title>
+<title>{{share.title}}</title>
 <style>
   :root {
     --bg: #0d0f12; --panel: #161a20; --line: #262c35; --text: #e8ebf0; --muted: #8a93a1;
@@ -54,47 +54,47 @@
 <main>
   <header>
     <h1><span class="dot"></span>VibeShare</h1>
-    <span id="ws" class="chip">szerver…</span>
+    <span id="ws" class="chip">{{share.server}}</span>
     <span class="spacer"></span>
-    <a class="chip" href="/clock" target="_blank">latency teszt óra</a>
+    <a class="chip" href="/clock" target="_blank">{{share.clockLink}}</a>
   </header>
 
   <div class="grid">
     <section class="panel">
-      <h2>Megosztás</h2>
+      <h2>{{share.panel}}</h2>
       <video id="preview" autoplay muted playsinline></video>
       <div class="actions">
-        <button id="start" class="primary">Megosztás indítása</button>
-        <button id="stop" hidden>Leállítás</button>
+        <button id="start" class="primary">{{share.start}}</button>
+        <button id="stop" hidden>{{share.stop}}</button>
       </div>
       <div id="status" class="status"></div>
       <div id="live-info"></div>
     </section>
 
     <section class="panel">
-      <h2>Nézői link (ezt mentsd el a TV-n)</h2>
-      <div class="link"><a id="viewer-url" target="_blank"></a><button id="copy">Másolás</button></div>
-      <p class="hint">Ha valaki más elindít egy megosztást, az azonnal átveszi a képet minden kijelzőn.</p>
+      <h2>{{share.viewerLink}}</h2>
+      <div class="link"><a id="viewer-url" target="_blank"></a><button id="copy">{{share.copy}}</button></div>
+      <p class="hint">{{share.takeoverHint}}</p>
 
-      <h2 style="margin-top:22px">Minőség</h2>
+      <h2 style="margin-top:22px">{{share.quality}}</h2>
       <div class="form">
-        <label for="res">Felbontás</label><select id="res"></select>
-        <label for="fps">Képkocka</label><select id="fps"></select>
-        <label for="maxBitrate">Max bitrate</label><select id="maxBitrate"></select>
-        <label for="budget">Feltöltési limit</label><select id="budget"></select>
-        <label for="content">Tartalom</label><select id="content"></select>
-        <label for="codec">Codec</label><select id="codec"></select>
-        <label for="audio">Rendszerhang</label><div><input type="checkbox" id="audio"></div>
+        <label for="res">{{share.res}}</label><select id="res"></select>
+        <label for="fps">{{share.fps}}</label><select id="fps"></select>
+        <label for="maxBitrate">{{share.maxBitrate}}</label><select id="maxBitrate"></select>
+        <label for="budget">{{share.budget}}</label><select id="budget"></select>
+        <label for="content">{{share.content}}</label><select id="content"></select>
+        <label for="codec">{{share.codec}}</label><select id="codec"></select>
+        <label for="audio">{{share.audio}}</label><div><input type="checkbox" id="audio"></div>
       </div>
-      <p class="hint">A max bitrate csak plafon: a tényleges bitrate a tartalom mozgása és minden néző hálózata szerint külön-külön skálázódik.</p>
+      <p class="hint">{{share.bitrateHint}}</p>
     </section>
   </div>
 
   <section class="panel" style="margin-top:18px">
-    <h2>Nézők</h2>
+    <h2>{{share.viewers}}</h2>
     <div class="tablewrap">
       <table id="viewers">
-        <thead><tr><th>ID</th><th>Állapot</th><th>Út</th><th>Bitrate / cél</th><th>Felbontás</th><th>FPS</th><th>RTT</th><th>Veszteség</th><th>Háló-szorzó</th><th>Limit</th><th>Néző oldal</th></tr></thead>
+        <thead><tr><th>{{col.id}}</th><th>{{col.state}}</th><th>{{col.path}}</th><th>{{col.bitrate}}</th><th>{{col.res}}</th><th>{{col.fps}}</th><th>{{col.rtt}}</th><th>{{col.loss}}</th><th>{{col.vcap}}</th><th>{{col.limit}}</th><th>{{col.viewerSide}}</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>

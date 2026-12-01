@@ -1,17 +1,17 @@
-// Tartalomfüggő + hálófüggő bitrate szabályozás (csak a megosztó oldalon fut).
+// Content-aware and network-aware bitrate control (runs on the share page only).
 
-/** Tartalom profilok. A frac a beállított max bitrate (plafon) hányada. */
+/** Content profiles. frac is the share of the configured max bitrate (ceiling). labelKey is an i18n key. */
 export const PROFILES = {
-  static: { label: "statikus", frac: 0.35, fpsCap: 30, pref: "maintain-resolution", hint: "detail" },
-  medium: { label: "közepes", frac: 0.6, fpsCap: Infinity, pref: "balanced", hint: "detail" },
-  high: { label: "mozgás", frac: 1.0, fpsCap: Infinity, pref: "maintain-framerate", hint: "motion" },
-  // kézi módok
-  text: { label: "szöveg (kézi)", frac: 0.6, fpsCap: Infinity, pref: "maintain-resolution", hint: "detail" },
-  video: { label: "videó (kézi)", frac: 1.0, fpsCap: Infinity, pref: "maintain-framerate", hint: "motion" },
+  static: { labelKey: "content.static", frac: 0.35, fpsCap: 30, pref: "maintain-resolution", hint: "detail" },
+  medium: { labelKey: "content.medium", frac: 0.6, fpsCap: Infinity, pref: "balanced", hint: "detail" },
+  high: { labelKey: "content.high", frac: 1.0, fpsCap: Infinity, pref: "maintain-framerate", hint: "motion" },
+  // manual modes
+  text: { labelKey: "content.text", frac: 0.6, fpsCap: Infinity, pref: "maintain-resolution", hint: "detail" },
+  video: { labelKey: "content.video", frac: 1.0, fpsCap: Infinity, pref: "maintain-framerate", hint: "motion" },
 };
 const ORDER = ["static", "medium", "high"];
 
-/** Auto plafon: 1080p60 ≈ 10 Mbps, felbontással és fps-sel szublineárisan skálázva. */
+/** Auto ceiling: 1080p60 ≈ 10 Mbps, scaled sub-linearly with resolution and frame rate. */
 export function autoMaxBitrate(w, h, fps) {
   const px = (w * h) / (1920 * 1080);
   const b = 10e6 * Math.pow(px, 0.75) * Math.pow(fps / 60, 0.5);
@@ -19,9 +19,9 @@ export function autoMaxBitrate(w, h, fps) {
 }
 
 /**
- * Mozgásdetektor: a megosztott track klónjából ~6 fps-sel 64×36-os luma képet vesz,
- * és az előző kockához képest megváltozott pixelek arányát méri.
- * Chrome-ban a képernyő capture statikus tartalomnál alig ad kockát -> az is jel.
+ * Motion detector: samples a 64×36 luma image at ~6 fps from a clone of the shared track and
+ * measures the share of pixels that changed since the previous sample.
+ * Chrome's screen capture barely produces frames for static content -> that is a signal too.
  */
 export class MotionDetector {
   constructor(track) {
@@ -89,12 +89,12 @@ export class MotionDetector {
     this.prev = lum;
   }
 
-  /** 1 s-enként hívandó. Felfelé azonnal vált, lefelé csak 3 s stabil alacsonyabb szint után, lépcsőnként. */
+  /** Call once a second. Steps up immediately, steps down one level at a time after 3 s of a stable lower level. */
   update(now = performance.now()) {
     const win = 1500;
     this.samples = this.samples.filter((s) => now - s.t < win);
     const changes = this.samples.filter((s) => s.frac > 0.003);
-    this.rate = changes.length / (win / 1000); // változó kocka / s
+    this.rate = changes.length / (win / 1000); // changing frames per second
     this.area = changes.length ? changes.reduce((a, s) => a + s.frac, 0) / changes.length : 0;
 
     let raw = "static";
@@ -124,9 +124,9 @@ export class MotionDetector {
 }
 
 /**
- * Nézőnkénti hálózati szabályozó (AIMD): veszteség / eldobott kocka / fagyás esetén
- * azonnal 30%-ot vág, egyébként 2 s-enként +10%-ot enged vissza (max 1.0).
- * A WebRTC saját torlódásvezérlése (GCC) ezen belül még finomabban szabályoz.
+ * Per-viewer network controller (AIMD): on loss / dropped frames / freezes it cuts 30% at once,
+ * otherwise it gives back +10% every 2 s (max 1.0). WebRTC's own congestion control (GCC)
+ * regulates more finely inside that.
  */
 export class LinkRate {
   constructor() {
@@ -137,7 +137,7 @@ export class LinkRate {
     this.info = {};
   }
 
-  /** stats: RTCStatsReport, fb: néző visszajelzés (vagy null) */
+  /** stats: RTCStatsReport, fb: the viewer's feedback (or null) */
   update(stats, fb, now = performance.now()) {
     let out = null, pair = null, remote = null;
     stats.forEach((s) => {
@@ -173,8 +173,8 @@ export class LinkRate {
     this.info = info;
 
     const dropRate = fb && fb.fps + fb.dropped > 0 ? fb.dropped / (fb.fps + fb.dropped) : 0;
-    // Statikus képnél a capture alig ad kockát, amit a néző "fagyásnak" számol: az nem hálózati hiba.
-    // Fagyást csak akkor veszünk komolyan, ha a megosztó közben folyamatosan küld (>= 15 fps).
+    // With a static picture the capture produces few frames, which the viewer counts as "freezes":
+    // that is not a network problem. Freezes only count while the sharer is sending steadily (>= 15 fps).
     const realFreeze = fb && fb.freezes > 0 && (info.fps || 0) >= 15;
     const bad = (info.loss || 0) > 0.05 || dropRate > 0.1 || realFreeze;
     if (bad) {

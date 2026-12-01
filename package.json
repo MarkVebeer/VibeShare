@@ -1,7 +1,7 @@
 {
   "name": "vibeshare",
   "version": "1.0.0",
-  "description": "Kis késleltetésű P2P képernyőmegosztás táblára és TV-re",
+  "description": "Low-latency peer-to-peer screen sharing for classroom displays",
   "license": "MIT",
   "repository": {
     "type": "git",

@@ -1,5 +1,5 @@
-// Az egg-vibeshare.json generálása (az install.sh-t ez ágyazza be escape-elve).
-// Futtatás: bun pelican/build-egg.ts
+// Generates egg-vibeshare.json (and embeds install.sh, escaped).
+// Run: bun run egg
 import { join } from "node:path";
 
 const dir = import.meta.dir;
@@ -28,6 +28,7 @@ const egg = {
   },
   variables: [
     v(1, "Public URL", "PUBLIC_URL", "", "The HTTPS address of the reverse proxy without a trailing slash, for example https://share.example.com. The share page needs HTTPS; plain HTTP requests to /share are redirected here. Also used for the viewer link and GitHub deploy links.", ["nullable", "url"]),
+    v(0, "Language", "LANGUAGE", "en", "Language of the viewer and share pages: en (English) or hu (Hungarian). A single page can still be opened in the other language with ?lang=en or ?lang=hu.", ["required", "string", "in:en,hu"]),
     v(2, "Trust Proxy", "TRUST_PROXY", "auto", "Read the visitor IP and protocol from X-Forwarded-For / X-Forwarded-Proto. auto: only when the connection comes from a private or loopback address (the reverse proxy).", ["required", "string", "in:auto,true,false"]),
     v(3, "Extra HTTPS Port", "HTTPS_PORT", "0", "A second port with a self-signed certificate, only for running without a reverse proxy. Keep 0 behind a reverse proxy.", ["required", "integer", "min:0", "max:65535"]),
     v(4, "STUN Servers", "STUN_URLS", "stun:stun.l.google.com:19302,stun:stun.cloudflare.com:3478", "Comma separated STUN URLs for NAT traversal when viewers are outside the sharer's network.", ["nullable", "string", "max:512"]),
@@ -40,8 +41,8 @@ const egg = {
     v(11, "Deploy Webhook Secret", "DEPLOY_WEBHOOK_SECRET", "", "Secret of the GitHub webhook pointing at PUBLIC_URL/__deploy/github, so pushes deploy within seconds. Leave empty to rely on polling only.", ["nullable", "string", "max:256"]),
     v(12, "Deploy Poll Interval", "DEPLOY_POLL_SECONDS", "120", "How often, in seconds, to check the branch for new commits in case a webhook is missed. 0 turns polling off.", ["required", "integer", "min:0", "max:86400"]),
     v(13, "GitHub Status Token", "GITHUB_STATUS_TOKEN", "", "Fine-grained GitHub token for this repository only, with Commit statuses and Deployments set to Read and write. Shows deploy status next to each commit. Leave empty to turn this off.", ["nullable", "string", "max:255"]),
-  ],
+  ].map((variable, i) => ({ ...variable, sort: i + 1 })),
 };
 
 await Bun.write(join(dir, "egg-vibeshare.json"), JSON.stringify(egg, null, 4) + "\n");
-console.log("pelican/egg-vibeshare.json kész");
+console.log("pelican/egg-vibeshare.json written");

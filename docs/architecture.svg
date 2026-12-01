@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 420" width="880" height="420" role="img" aria-label="A videó a tanári gépről közvetlenül, nézőnként külön WebRTC kapcsolaton megy minden kijelzőre; a Bun szerveren csak a WebSocket signaling halad át.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 420" width="880" height="420" role="img" aria-label="Video goes from the teacher's PC straight to every display over a separate WebRTC connection per viewer; only WebSocket signaling passes through the Bun server.">
   <style>
     text { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
     .t { fill: #1f2328; font-size: 15px; font-weight: 600; }
@@ -30,7 +30,7 @@
     </marker>
   </defs>
 
-  <!-- szerver oldal: proxy + Bun -->
+  <!-- server side: proxy + Bun -->
   <rect class="box" x="300" y="24" width="180" height="56" rx="10"/>
   <text class="t" x="390" y="48" text-anchor="middle">Reverse proxy</text>
   <text class="s" x="390" y="66" text-anchor="middle">HTTPS · WebSocket</text>
@@ -41,7 +41,7 @@
 
   <path class="sig" d="M480 52 H558" marker-start="url(#ah-sig)" marker-end="url(#ah-sig)"/>
 
-  <!-- signaling utak -->
+  <!-- signaling paths -->
   <path class="sig" d="M135 220 V120 H350 V82" marker-start="url(#ah-sig)" marker-end="url(#ah-sig)"/>
   <text class="s" x="150" y="112">offer / answer / ICE</text>
   <path class="sig" d="M612 374 V120 H430 V82" marker-end="url(#ah-sig)"/>
@@ -49,31 +49,31 @@
   <path class="sig" d="M650 294 H612"/>
   <path class="sig" d="M650 374 H612"/>
 
-  <!-- megosztó -->
+  <!-- sharer -->
   <rect class="hot" x="40" y="220" width="190" height="84" rx="10"/>
-  <text class="t" x="135" y="252" text-anchor="middle">Tanári gép</text>
-  <text class="s" x="135" y="272" text-anchor="middle">/share · képernyő capture</text>
-  <text class="s" x="135" y="290" text-anchor="middle">bitrate nézőnként</text>
+  <text class="t" x="135" y="252" text-anchor="middle">Teacher's PC</text>
+  <text class="s" x="135" y="272" text-anchor="middle">/share · screen capture</text>
+  <text class="s" x="135" y="290" text-anchor="middle">bitrate per viewer</text>
 
-  <!-- média: közvetlen P2P -->
+  <!-- media: direct P2P -->
   <path class="med" d="M230 262 C 420 262, 450 198, 646 198" marker-end="url(#ah-med)"/>
   <path class="med" d="M230 262 C 420 262, 450 278, 646 278" marker-end="url(#ah-med)"/>
   <path class="med" d="M230 262 C 420 262, 450 358, 646 358" marker-end="url(#ah-med)"/>
 
-  <!-- nézők -->
+  <!-- viewers -->
   <rect class="box" x="650" y="172" width="190" height="52" rx="10"/>
-  <text class="t" x="745" y="195" text-anchor="middle">Tábla 1</text>
-  <text class="s" x="745" y="212" text-anchor="middle">TV böngésző · /</text>
+  <text class="t" x="745" y="195" text-anchor="middle">Display 1</text>
+  <text class="s" x="745" y="212" text-anchor="middle">TV browser · /</text>
   <rect class="box" x="650" y="252" width="190" height="52" rx="10"/>
-  <text class="t" x="745" y="275" text-anchor="middle">Tábla 2</text>
-  <text class="s" x="745" y="292" text-anchor="middle">TV böngésző · /</text>
+  <text class="t" x="745" y="275" text-anchor="middle">Display 2</text>
+  <text class="s" x="745" y="292" text-anchor="middle">TV browser · /</text>
   <rect class="box" x="650" y="332" width="190" height="52" rx="10"/>
-  <text class="t" x="745" y="355" text-anchor="middle">Projektor</text>
-  <text class="s" x="745" y="372" text-anchor="middle">TV böngésző · /</text>
+  <text class="t" x="745" y="355" text-anchor="middle">Projector</text>
+  <text class="s" x="745" y="372" text-anchor="middle">TV browser · /</text>
 
-  <!-- jelmagyarázat -->
+  <!-- legend -->
   <path class="med" d="M40 396 H80"/>
-  <text class="mt" x="90" y="400">videó: WebRTC, közvetlenül, nem megy át a szerveren</text>
+  <text class="mt" x="90" y="400">video: WebRTC, direct, never touches the server</text>
   <path class="sig" d="M420 396 H460"/>
-  <text class="s" x="470" y="400">signaling: WebSocket, pár KB</text>
+  <text class="s" x="470" y="400">signaling: WebSocket, a few KB</text>
 </svg>

@@ -1,30 +1,35 @@
-// Minden beállítás env változóból felülírható (Pelicanben a Startup fülön).
+// Every setting can be overridden from the environment (on Pelican: the Startup tab).
+import { isLang, type Lang } from "./i18n";
+
 const env = process.env;
 
 const num = (v: string | undefined, d: number) => (v !== undefined && v !== "" ? Number(v) : d);
+const lang = (env.LANGUAGE || "en").trim().toLowerCase();
 
 export const config = {
-  /** Publikus HTTP port. Pelican a SERVER_PORT-ban adja az allocation portját. */
+  /** Public HTTP port. Pelican passes the allocation port in SERVER_PORT. */
   httpPort: num(env.SERVER_PORT || env.PORT, 8080),
   /**
-   * Külön HTTPS port saját (self-signed) certtel, LAN-os futtatáshoz reverse proxy nélkül:
-   * a getDisplayMedia csak secure contextben megy. Reverse proxy mögött 0 (kikapcsolva).
+   * Extra HTTPS port with its own (self-signed) certificate, for running on a LAN without a
+   * reverse proxy: getDisplayMedia only works in a secure context. 0 turns it off (use 0 behind a proxy).
    */
   httpsPort: num(env.HTTPS_PORT, 8443),
-  /** Saját cert/key a HTTPS porthoz. Ha nincs megadva, self-signed generálódik a certs/ mappába. */
+  /** Own certificate and key for the HTTPS port. Without them a self-signed pair is generated into certs/. */
   tlsCert: env.TLS_CERT || "",
   tlsKey: env.TLS_KEY || "",
-  /** A publikus cím a reverse proxy mögött, pl. https://share.example.com (perjel nélkül). */
+  /** Public address behind the reverse proxy, e.g. https://share.example.com (no trailing slash). */
   publicUrl: (env.PUBLIC_URL || "").trim().replace(/\/+$/, ""),
+  /** UI language: en or hu. Pages also accept ?lang=xx. */
+  language: (isLang(lang) ? lang : "en") as Lang,
   /**
-   * X-Forwarded-For / X-Forwarded-Proto elfogadása. "auto": csak ha a közvetlen kapcsolat
-   * loopback vagy privát címről jön (tipikus reverse proxy). "true" / "false" kényszerít.
+   * Accept X-Forwarded-For / X-Forwarded-Proto. "auto": only when the direct peer is a loopback or
+   * private address (a typical reverse proxy). "true" / "false" force it.
    */
   trustProxy: (env.TRUST_PROXY || "auto").toLowerCase(),
-  /** Ennyi ideig tartjuk meg a lecsatlakozott klienst (WS blip ne törje a P2P kapcsolatot). */
+  /** How long a disconnected client is kept, so a WebSocket blip never tears down the P2P links. */
   sharerGraceMs: num(env.SHARER_GRACE_MS, 8000),
   viewerGraceMs: num(env.VIEWER_GRACE_MS, 10000),
-  /** Supervisor alatt: belső health port (csak 127.0.0.1), és a publikus portot csak IPC jelre nyitjuk. */
+  /** Under the supervisor: internal health port (127.0.0.1 only); the public port opens on an IPC signal. */
   internalPort: num(env.INTERNAL_PORT, 0),
   supervised: env.VIBESHARE_SUPERVISED === "1",
   deployControlUrl: env.DEPLOY_CONTROL_URL || "",
@@ -36,7 +41,7 @@ function buildIceServers(): RTCIceServer[] {
   const servers: RTCIceServer[] = [];
   const stun = env.STUN_URLS ?? "stun:stun.l.google.com:19302,stun:stun.cloudflare.com:3478";
   if (stun) servers.push({ urls: stun.split(",").map((s) => s.trim()).filter(Boolean) });
-  // Opcionális TURN – csak szimmetrikus NAT / szigorú tűzfal esetén kell (interneten át).
+  // Optional TURN: only needed for symmetric NAT / strict firewalls across the internet.
   if (env.TURN_URL) {
     servers.push({
       urls: env.TURN_URL.split(",").map((s) => s.trim()),

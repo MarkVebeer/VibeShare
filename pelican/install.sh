@@ -1,8 +1,8 @@
 #!/bin/bash
 # VibeShare installation script
 # Server files: /mnt/server
-# Csak a kódot tölti le. A deploy/supervisor.js az első indításkor telepíti, teszteli és elindítja
-# a release-t, utána pedig minden push-t magától deployol. Újratelepítés csak a checkout resetjéhez kell.
+# This only fetches the code. deploy/supervisor.js installs, tests and starts a release on first start
+# and deploys every push on its own afterwards, so a reinstall is only needed to reset the checkout.
 set -e
 
 apt-get update -qq
@@ -28,7 +28,7 @@ else
     rm -rf /tmp/vibeshare
 fi
 
-# A release-ek a releases/<commit> mappában épülnek, a gyökérben nincs szükség függőségekre.
+# Releases are built in releases/<commit>; dependencies in the root are not used.
 rm -rf node_modules
 
 test -f deploy/supervisor.js

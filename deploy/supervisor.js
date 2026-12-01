@@ -1,13 +1,13 @@
-// Automatikus deploy egyetlen Pelican allocationre (az F1-Calendar supervisor mintájára).
+// Automatic deploys for a single Pelican allocation (modelled on the F1-Calendar supervisor).
 //
-// Push a GIT_BRANCH-re (GitHub webhook, vagy tartalékként polling) -> a supervisor a releases/<sha>
-// mappába kicsomagolja, telepíti és teszteli az új commitot, elindítja egy belső porton, és ha
-// egészséges, átváltja rá a publikus portot. Hiba esetén a régi release fut tovább.
+// A push to GIT_BRANCH (GitHub webhook, or polling as a fallback) -> the supervisor extracts the
+// new commit into releases/<sha>, installs and tests it, starts it on an internal port and, once it
+// is healthy, switches the public port over to it. On any failure the previous release keeps running.
 //
-// Különbség az F1-Calendarhoz képest: itt NINCS HTTP proxy a release előtt (latency, és a
-// WebSocketet is proxyzni kellene). A release maga nyitja meg a publikus portot, amint a régi
-// elengedte. Az átváltás pár ms szünet a signalingban: a böngészők 100 ms-on belül
-// újracsatlakoznak, a P2P videó közben zavartalanul megy tovább.
+// Unlike F1-Calendar there is NO HTTP proxy in front of the release (latency, and the WebSocket
+// would have to be proxied too). The release opens the public port itself as soon as the previous
+// one lets go of it. The switch is a few ms gap in signaling: browsers reconnect within ~100 ms,
+// and P2P video keeps flowing the whole time.
 
 import fs from "node:fs";
 import net from "node:net";
@@ -19,7 +19,7 @@ const ROOT = path.resolve(import.meta.dir, "..");
 const RELEASES_DIR = path.join(ROOT, "releases");
 const CURRENT_FILE = path.join(RELEASES_DIR, "current");
 const READY_MARKER = ".release-ready";
-// Az installer rootként fut, a checkout tulajdonosa más lehet, mint ez a process.
+// The installer runs as root, so the checkout may belong to another user than this process.
 const GIT = ["git", "-c", "safe.directory=*"];
 
 const { env } = process;
@@ -44,7 +44,7 @@ const supervisorInfo = { startedAt: new Date().toISOString(), startedFromCommit:
 let reporter = createReporter({});
 let shuttingDown = false;
 
-// ---------- gyerek processzek ----------
+// ---------- child processes ----------
 
 async function pipeLines(stream, prefix, target) {
   const decoder = new TextDecoder();
@@ -60,7 +60,7 @@ async function pipeLines(stream, prefix, target) {
   if (buffer) target.write(`${prefix} ${buffer}\n`);
 }
 
-// Lefuttat egy parancsot; hibánál `step failed (exit N)` üzenettel dob.
+// Runs a command to completion; throws `step failed (exit N)` on failure.
 async function run(step, cmd, { cwd = ROOT, quiet = false, extraEnv = {} } = {}) {
   const proc = Bun.spawn(cmd, { cwd, env: { ...env, FORCE_COLOR: "0", ...extraEnv }, stdout: "pipe", stderr: "pipe" });
   const chunks = [];
@@ -138,7 +138,7 @@ async function waitHealthy(app) {
         return true;
       }
     } catch {
-      // még nem figyel
+      // not listening yet
     }
     await Bun.sleep(300);
   }
@@ -161,7 +161,7 @@ async function stopApp(app) {
   }
 }
 
-// A régi release elengedi a publikus portot, az új azonnal megnyitja (újrapróbálással).
+// The previous release lets go of the public port and the new one opens it right away (with retries).
 async function promote(candidate) {
   const previous = active;
   active = candidate;
@@ -171,13 +171,13 @@ async function promote(candidate) {
   if (!ok) {
     await stopApp(candidate);
     active = null;
-    if (previous) scheduleRestart(previous.sha); // vissza a régire
+    if (previous) scheduleRestart(previous.sha); // fall back to the previous one
     throw new Error(`health check failed: ${short(candidate.sha)} could not open port ${PORT}`);
   }
   fs.writeFileSync(CURRENT_FILE, `${candidate.sha}\n`);
 }
 
-// ---------- összeomlás utáni újraindítás ----------
+// ---------- crash recovery ----------
 
 let restartDelay = 1000;
 let restartTimer = null;
@@ -206,7 +206,7 @@ function scheduleRestart(sha) {
   }, restartDelay);
 }
 
-// ---------- release build ----------
+// ---------- building releases ----------
 
 const isReady = (sha) => SHA_PATTERN.test(sha || "") && fs.existsSync(path.join(releaseDir(sha), READY_MARKER));
 
@@ -229,7 +229,7 @@ async function buildRelease(sha, { number = null, onStep = () => {} } = {}) {
   fs.mkdirSync(dir, { recursive: true });
   try {
     await run("archive", [...GIT, "archive", "--format=tar", "-o", archive, sha], { quiet: true });
-    // Relatív út: a GNU tar a Windowsos "C:"-t távoli hostnak nézné.
+    // A relative path keeps GNU tar from reading "C:" in Windows paths as a remote host.
     await run("extract", ["tar", "-xf", path.relative(dir, archive)], { cwd: dir, quiet: true });
     onStep("install");
     await run("install", [process.execPath, "install", "--production", "--frozen-lockfile"], { cwd: dir });
@@ -302,7 +302,7 @@ async function deployLatest(reason, retryFailed) {
     if (sha === lastFailedSha && !retryFailed) return;
     log(`deploying ${short(sha)} (${reason}), live is ${short(active?.sha)}`);
 
-    // Helyi módosítást sosem dobunk el.
+    // Never throw away work: the checkout only moves when it has no local edits.
     if (await output([...GIT, "status", "--porcelain", "--untracked-files=no"])) {
       throw new Error("the checkout has local changes; commit or discard them first");
     }
@@ -354,7 +354,7 @@ async function pollRemote() {
   }
 }
 
-// ---------- belső vezérlő HTTP (a release továbbítja ide a /__deploy/* kéréseket) ----------
+// ---------- internal control HTTP (the release forwards /__deploy/* here) ----------
 
 const text = (body, status) => new Response(body, { status, headers: { "content-type": "text/plain; charset=utf-8" } });
 
@@ -409,7 +409,7 @@ function handleStatus() {
   );
 }
 
-// ---------- indulás / leállás ----------
+// ---------- startup and shutdown ----------
 
 async function startInitialRelease() {
   const recorded = fs.existsSync(CURRENT_FILE) ? fs.readFileSync(CURRENT_FILE, "utf8").trim() : null;

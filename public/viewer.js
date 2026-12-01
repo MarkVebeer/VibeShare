@@ -1,13 +1,13 @@
-/* Néző (TV) oldal. Klasszikus script, ES2017 – régi smart TV böngészőkön is menjen.
- * Mindig answerer: a megosztó küld offert, mi válaszolunk. Önjavító: heartbeat watchdog,
- * újra-offer kérés, végső esetben oldal újratöltés. */
+/* Viewer (TV) page. Classic script, ES2017 syntax, so it runs on old smart TV browsers too.
+ * Always the answerer: the sharer sends offers, we answer. Self-healing: heartbeat watchdog,
+ * re-offer requests, and as a last resort a page reload. */
 (function () {
   "use strict";
   var VS = window.VS;
   var myId = VS.makeId();
   var debug = /[?&]debug/.test(location.search);
 
-  // Dupla pufferelt videó: feed-váltáskor az új stream csak akkor kerül előre, ha már játszik -> nincs fekete villanás
+  // Double-buffered video: on a feed switch the new stream only comes to the front once it plays -> no black flash
   var front = document.getElementById("va");
   var back = document.getElementById("vb");
   var waitEl = document.getElementById("wait");
@@ -17,7 +17,7 @@
 
   var cfg = null;
   var sig = null;
-  var broadcaster; // undefined: még nem tudjuk, null: nincs megosztás
+  var broadcaster; // undefined: not known yet, null: nobody is sharing
   var pc = null, dc = null, pcGen = null, pcFrom = null, pending = [];
   var lastAlive = performance.now(), lastReq = 0, prevIn = null;
   var audioUnlocked = false;
@@ -38,7 +38,7 @@
       clearVideo();
       showWaiting(true);
     } else if (pcFrom !== id) {
-      // új megosztó: a régi kapcsolatot eldobjuk, az utolsó kép kint marad amíg az új meg nem jön
+      // new sharer: drop the old connection; the last frame stays up until the new stream arrives
       closePc();
     }
   }
@@ -66,7 +66,7 @@
       dc.onmessage = function () { if (p === pc) lastAlive = now(); };
     } catch (e) {}
     p.ontrack = function (e) {
-      // minimális jitter buffer = minimális késleltetés
+      // minimal jitter buffer = minimal latency
       try { e.receiver.jitterBufferTarget = 0; } catch (err) {}
       try { e.receiver.playoutDelayHint = 0; } catch (err) {}
       attach(e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]));
@@ -101,7 +101,7 @@
       b.addEventListener("playing", swap);
       var pr = b.play();
       if (pr && pr.catch) pr.catch(function () {
-        // autoplay hang miatt elutasítva -> némítva újra
+        // autoplay refused because of audio -> retry muted
         b.muted = true;
         b.play().catch(function () {});
       });
@@ -134,7 +134,7 @@
         else if (pc && pcGen === d.gen) pending.push(d.cand);
       }
     } catch (e) {
-      console.warn("signal hiba", e);
+      console.warn("signal error", e);
       requestOffer();
     }
   }
@@ -146,14 +146,14 @@
     sig.send({ t: "request-offer" });
   }
 
-  // ---- watchdog + visszajelzés a megosztónak (P2P datachannel-en) ----
+  // ---- watchdog + feedback to the sharer (over the P2P data channel) ----
   async function tick() {
     if (!sig) return;
     var t = now();
     if (!broadcaster) { lastAlive = t; return renderDbg(); }
     var silent = t - lastAlive;
     if (silent > 4000) requestOffer();
-    // végső fallback: 30 s óta nincs kép, de a szerver elérhető -> teljes újratöltés
+    // last resort: no picture for 30 s while the server is reachable -> full reload
     if (silent > 30000 && sig.ws && sig.ws.readyState === 1) location.reload();
 
     if (pc && pc.connectionState === "connected") {
@@ -200,7 +200,7 @@
       " | drop " + (f.dropped || 0) + " | " + (f.codec || "");
   }
 
-  // ---- hang feloldás / teljes képernyő első interakcióra (TV távirányító OK = click) ----
+  // ---- unmute / fullscreen on first interaction (the TV remote's OK is a click) ----
   function unlock() {
     audioUnlocked = true;
     front.muted = false;
@@ -222,7 +222,7 @@
       id: myId,
       role: "viewer",
       onMessage: function (m) {
-        // settling: a szerver épp újraindult, még nem tudja ki oszt meg -> a meglévő kapcsolatot megtartjuk
+        // settling: the server just restarted and doesn't know the sharer yet -> keep the current connection
         if (m.t === "welcome") { if (m.broadcaster || !m.settling) setBroadcaster(m.broadcaster); }
         else if (m.t === "broadcaster") setBroadcaster(m.id);
         else if (m.t === "signal") handleSignal(m);

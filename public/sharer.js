@@ -1,7 +1,8 @@
-// Megosztó oldal: képernyő capture -> nézőnként 1 direkt P2P RTCPeerConnection (csillag topológia).
+// Share page: screen capture -> one direct P2P RTCPeerConnection per viewer (star topology).
 import { PROFILES, autoMaxBitrate, MotionDetector, LinkRate } from "./abr.js";
 
 const VS = window.VS;
+const t = VS.t;
 const $ = (s) => document.querySelector(s);
 
 const myId = VS.makeId();
@@ -15,7 +16,7 @@ let needClaim = false;
 let motion = null;
 const links = new Map(); // viewerId -> Link
 
-// ---------- beállítások ----------
+// ---------- settings ----------
 const DEFAULTS = { res: "native", fps: "native", maxBitrate: "auto", budget: "0", content: "auto", codec: "auto", audio: false };
 const settings = { ...DEFAULTS, ...safeJson(localStorage.getItem("vs.settings")) };
 function safeJson(s) {
@@ -23,7 +24,7 @@ function safeJson(s) {
 }
 const saveSettings = () => localStorage.setItem("vs.settings", JSON.stringify(settings));
 
-// Monitor natív beállításai (felbontás fizikai pixelben + frissítési frekvencia)
+// The monitor's native settings (resolution in physical pixels + refresh rate)
 const dpr = window.devicePixelRatio || 1;
 const nativeW = Math.round(screen.width * dpr);
 const nativeH = Math.round(screen.height * dpr);
@@ -89,7 +90,7 @@ const sig = new VS.Signal({
     return h;
   },
   onState: (up) => {
-    $("#ws").textContent = up ? "szerver: OK" : "szerver: újracsatlakozás…";
+    $("#ws").textContent = up ? t("ws.ok") : t("ws.reconnecting");
     $("#ws").className = "chip " + (up ? "ok" : "warn");
   },
   onMessage: (m) => {
@@ -123,16 +124,16 @@ const sig = new VS.Signal({
         break;
       case "replaced":
         stop(false);
-        setStatus("Egy másik gép átvette a megosztást.", "warn");
+        setStatus(t("status.replaced"), "warn");
         break;
     }
   },
 });
 
 /**
- * A szerver nézőlistája alapján egyeztet. Aki nincs a listán, azt nem bontjuk azonnal:
- * szerver újraindulás után a nézők csak fokozatosan csatlakoznak vissza, a P2P kapcsolatuk közben él.
- * Az "árva" link akkor záródik, ha a P2P kapcsolata sem él (lásd Link.tick).
+ * Reconciles against the server's viewer list. Viewers missing from the list are not dropped at once:
+ * after a server restart viewers reconnect gradually while their P2P links stay alive.
+ * An "orphan" link is closed only once its P2P connection is dead too (see Link.tick).
  */
 function reconcile(list) {
   const ids = new Set(list.map((v) => v.id));
@@ -144,7 +145,7 @@ function reconcile(list) {
   for (const [id, l] of links) if (!ids.has(id) && !l.orphanSince) l.orphanSince = performance.now();
 }
 
-// ---------- P2P kapcsolat nézőnként ----------
+// ---------- one P2P connection per viewer ----------
 let genCounter = 0;
 
 class Link {
@@ -169,7 +170,7 @@ class Link {
       rtcpMuxPolicy: "require",
       iceCandidatePoolSize: 2,
     }));
-    // Negotiated DataChannel: heartbeat + néző visszajelzés, P2P, retransmit nélkül
+    // Negotiated data channel: heartbeat + viewer feedback, P2P, no retransmits
     this.dc = pc.createDataChannel("ctl", { negotiated: true, id: 0, ordered: false, maxRetransmits: 0 });
     this.dc.onmessage = (e) => {
       try {
@@ -214,12 +215,12 @@ class Link {
       this.haveAnswer = false;
       sig.send({ t: "signal", to: this.id, data: { gen: this.gen, sdp: { type: "offer", sdp: pc.localDescription.sdp } } });
     } catch (e) {
-      console.warn("offer hiba", e);
+      console.warn("offer error", e);
     }
   }
 
   async onSignal(data, ip) {
-    if (!data || data.gen !== this.gen) return; // régi generációhoz tartozó üzenet
+    if (!data || data.gen !== this.gen) return; // message for an older generation
     if (ip) this.ip = ip;
     const pc = this.pc;
     if (data.sdp?.type === "answer") {
@@ -228,7 +229,7 @@ class Link {
       try {
         await pc.setRemoteDescription({ type: "answer", sdp: mungeAnswer(data.sdp.sdp, startKbps) });
       } catch (e) {
-        console.warn("munged answer elutasítva, eredetivel próbálom", e);
+        console.warn("munged answer rejected, retrying with the original", e);
         await pc.setRemoteDescription({ type: "answer", sdp: data.sdp.sdp });
       }
       this.haveAnswer = true;
@@ -245,7 +246,7 @@ class Link {
     const s = this.pc.connectionState;
     clearTimeout(this.discTimer);
     if (s === "disconnected") {
-      // először gyors ICE restart, a teljes újraépítés csak ha ez sem segít
+      // a quick ICE restart first; a full rebuild only if that doesn't help
       this.discTimer = setTimeout(() => {
         if (this.pc.connectionState === "disconnected") this.negotiate(true);
       }, 1500);
@@ -277,17 +278,17 @@ class Link {
     this.closed = true;
   }
 
-  /** 1 s-enként: statisztika -> AIMD -> encoder paraméterek */
+  /** Every second: stats -> AIMD -> encoder parameters */
   async tick() {
     const pc = this.pc;
     if (pc.connectionState !== "connected") {
-      // árva (a szerver nem ismeri) és a P2P sem él -> a néző elment, bezárjuk
+      // orphan (unknown to the server) and the P2P link is dead -> the viewer is gone, close it
       if (this.orphanSince && performance.now() - this.orphanSince > 10000) {
         this.close();
         links.delete(this.id);
         return;
       }
-      // 10 s alatt sem jött létre -> újra
+      // not connected within 10 s -> try again
       if (performance.now() - this.built > 10000 && sig.ws?.readyState === 1) this.rebuild();
       return;
     }
@@ -334,13 +335,13 @@ async function setSenderParams(sender, { bitrate, fps, scale, pref }) {
       await sender.setParameters(p);
       return true;
     } catch (err) {
-      if (!withPref) console.warn("setParameters hiba", err);
+      if (!withPref) console.warn("setParameters error", err);
     }
   }
   return false;
 }
 
-/** H264 előre (HW encode/decode, TV-k is jól bírják), azon belül packetization-mode=1 + constrained baseline. */
+/** H264 first (hardware encode/decode, TVs handle it well), preferring packetization-mode=1 + constrained baseline. */
 function applyCodecPrefs(tr) {
   if (!tr.setCodecPreferences || !RTCRtpReceiver.getCapabilities) return;
   const caps = RTCRtpReceiver.getCapabilities("video")?.codecs || [];
@@ -363,11 +364,11 @@ function applyCodecPrefs(tr) {
   try {
     tr.setCodecPreferences([...caps].sort((a, b) => score(a) - score(b)));
   } catch (e) {
-    console.warn("codec preferencia hiba", e);
+    console.warn("codec preference error", e);
   }
 }
 
-/** Answer SDP finomhangolás: gyors indulás magas bitrate-en (nem kell másodpercekig felfutni), sztereó Opus. */
+/** Answer SDP tuning: start at a high bitrate (no seconds-long ramp-up) and stereo Opus. */
 function mungeAnswer(sdp, startKbps) {
   const lines = sdp.split("\r\n");
   const videoPts = new Set(), withFmtp = new Set();
@@ -402,7 +403,7 @@ function mungeAnswer(sdp, startKbps) {
   return out.join("\r\n");
 }
 
-// ---------- megosztás indítás / leállítás ----------
+// ---------- start / stop sharing ----------
 async function start() {
   let s;
   try {
@@ -415,7 +416,7 @@ async function start() {
       monitorTypeSurfaces: "include",
     });
   } catch (e) {
-    setStatus("Megosztás megszakítva: " + e.message, "warn");
+    setStatus(t("status.aborted", { msg: e.message }), "warn");
     return;
   }
 
@@ -428,7 +429,7 @@ async function start() {
   videoTrack.addEventListener("ended", () => {
     if (videoTrack === s.getVideoTracks()[0]) {
       stop(true);
-      setStatus("A megosztás leállt.", "");
+      setStatus(t("status.ended"), "");
     }
   });
 
@@ -437,7 +438,7 @@ async function start() {
   $("#preview").srcObject = s;
 
   if (active && hadAudio === !!audioTrack) {
-    // forrás csere menet közben: nincs újratárgyalás, a nézők nem is veszik észre
+    // switching the source live: no renegotiation, viewers don't even notice
     for (const l of links.values()) {
       l.vt.sender.replaceTrack(videoTrack).catch(() => l.rebuild());
       if (audioTrack) l.at?.sender.replaceTrack(audioTrack).catch(() => l.rebuild());
@@ -449,11 +450,11 @@ async function start() {
 
   if (!active) {
     active = true;
-    // -> a szerver visszaküldi a nézőlistát, abból épülnek a kapcsolatok.
-    // Ha a WS épp nem él, a következő hello viszi a claim-et.
+    // -> the server answers with the viewer list, and the connections are built from it.
+    // If the socket is down right now, the next hello carries the claim.
     needClaim = !sig.send({ t: "claim" });
   }
-  setStatus("Megosztás fut.", "ok");
+  setStatus(t("status.running"), "ok");
   renderButtons();
 }
 
@@ -474,7 +475,7 @@ window.addEventListener("beforeunload", () => {
   if (active) sig.send({ t: "release" });
 });
 
-// ---------- periodikus munka (worker tickerrel, háttérben is) ----------
+// ---------- periodic work (worker ticker, keeps running in the background) ----------
 VS.ticker(500, () => {
   for (const l of links.values()) if (l.dc?.readyState === "open") try { l.dc.send('{"hb":1}'); } catch {}
 });
@@ -495,7 +496,7 @@ function setStatus(text, kind) {
 }
 
 function renderButtons() {
-  $("#start").textContent = active ? "Forrás cseréje" : "Megosztás indítása";
+  $("#start").textContent = active ? t("share.switch") : t("share.start");
   $("#stop").hidden = !active;
   document.body.classList.toggle("live", active);
 }
@@ -505,9 +506,9 @@ function renderStats() {
   const [w, h] = actualDims();
   $("#live-info").innerHTML = active
     ? `<span class="chip">${w}×${h} @ ${targetFps()} fps</span>
-       <span class="chip">plafon ${VS.fmtBps(capBitrate())}</span>
-       <span class="chip ${motion?.level === "high" ? "hot" : ""}">tartalom: ${prof.label}${settings.content === "auto" && motion ? ` (${motion.rate.toFixed(1)}/s, ${(motion.area * 100).toFixed(0)}%)` : ""}</span>
-       <span class="chip">${links.size} néző</span>`
+       <span class="chip">${t("chip.ceiling", { v: VS.fmtBps(capBitrate()) })}</span>
+       <span class="chip ${motion?.level === "high" ? "hot" : ""}">${t("chip.content", { v: t(prof.labelKey) })}${settings.content === "auto" && motion ? ` (${motion.rate.toFixed(1)}/s, ${(motion.area * 100).toFixed(0)}%)` : ""}</span>
+       <span class="chip">${t("chip.viewers", { n: links.size })}</span>`
     : "";
   const rows = [...links.values()].map((l) => {
     const i = l.rate.info;
@@ -526,7 +527,7 @@ function renderStats() {
       <td>${fb ? `${fb.fps} fps, drop ${fb.dropped}, jb ${fb.jb} ms` : "–"}</td>
     </tr>`;
   });
-  $("#viewers tbody").innerHTML = rows.join("") || `<tr><td colspan="11" class="muted">Nincs csatlakozott néző.</td></tr>`;
+  $("#viewers tbody").innerHTML = rows.join("") || `<tr><td colspan="11" class="muted">${t("table.empty")}</td></tr>`;
 }
 
 function fillSelect(sel, options, value) {
@@ -537,13 +538,13 @@ function fillSelect(sel, options, value) {
 
 function buildSettingsUi() {
   fillSelect($("#res"), [
-    ["native", `Monitor natív (${nativeW}×${nativeH})`],
+    ["native", t("opt.resNative", { w: nativeW, h: nativeH })],
     ["2160", "2160p"], ["1440", "1440p"], ["1080", "1080p"], ["900", "900p"], ["720", "720p"],
   ].filter(([v]) => v === "native" || Number(v) <= nativeH), settings.res);
-  fillSelect($("#fps"), [["native", `Monitor (${nativeHz} Hz)`], ["30", "30"], ["60", "60"], ["120", "120"]], settings.fps);
-  fillSelect($("#maxBitrate"), [["auto", "Auto (felbontás szerint)"], ...[2, 4, 6, 8, 12, 16, 20, 30, 40].map((m) => [String(m), `${m} Mbps`])], settings.maxBitrate);
-  fillSelect($("#budget"), [["0", "Nincs limit"], ...[10, 20, 50, 100, 200, 500].map((m) => [String(m), `${m} Mbps összesen`])], settings.budget);
-  fillSelect($("#content"), [["auto", "Auto (tartalomfüggő)"], ["text", "Szöveg / slide"], ["video", "Videó / mozgás"]], settings.content);
+  fillSelect($("#fps"), [["native", t("opt.fpsNative", { hz: nativeHz })], ["30", "30"], ["60", "60"], ["120", "120"]], settings.fps);
+  fillSelect($("#maxBitrate"), [["auto", t("opt.bitrateAuto")], ...[2, 4, 6, 8, 12, 16, 20, 30, 40].map((m) => [String(m), `${m} Mbps`])], settings.maxBitrate);
+  fillSelect($("#budget"), [["0", t("opt.budgetNone")], ...[10, 20, 50, 100, 200, 500].map((m) => [String(m), t("opt.budgetTotal", { m })])], settings.budget);
+  fillSelect($("#content"), [["auto", t("opt.contentAuto")], ["text", t("opt.contentText")], ["video", t("opt.contentVideo")]], settings.content);
   fillSelect($("#codec"), [["auto", "Auto (H264)"], ["H264", "H264"], ["VP8", "VP8"], ["VP9", "VP9"], ["AV1", "AV1"]], settings.codec);
   $("#audio").checked = !!settings.audio;
 }
@@ -555,7 +556,7 @@ for (const id of ["res", "fps", "maxBitrate", "budget", "content", "codec", "aud
     if (!active) return;
     if (id === "res" || id === "fps") await videoTrack.applyConstraints(videoConstraints()).catch((err) => console.warn(err));
     if (id === "codec") for (const l of links.values()) l.rebuild();
-    if (id === "audio") setStatus("A hang beállítás a következő forrásválasztásnál érvényes (Forrás cseréje).", "");
+    if (id === "audio") setStatus(t("status.audioNext"), "");
     for (const l of links.values()) l.apply();
   });
 }
@@ -563,10 +564,10 @@ for (const id of ["res", "fps", "maxBitrate", "budget", "content", "codec", "aud
 $("#start").addEventListener("click", start);
 $("#stop").addEventListener("click", () => {
   stop(true);
-  setStatus("Megosztás leállítva.", "");
+  setStatus(t("status.stopped"), "");
 });
 
-// Reverse proxy mögött a PUBLIC_URL; saját HTTPS porton a sima HTTP port (TV-n nincs cert warning).
+// Behind a reverse proxy: PUBLIC_URL; on our own HTTPS port: the plain HTTP port (no cert warning on TVs).
 const viewerUrl = cfg.publicUrl
   ? `${cfg.publicUrl}/`
   : location.protocol === "https:" && cfg.httpsPort && String(cfg.httpsPort) === location.port
@@ -577,7 +578,7 @@ $("#viewer-url").href = viewerUrl;
 $("#copy").addEventListener("click", () => navigator.clipboard?.writeText(viewerUrl));
 
 if (!window.isSecureContext || !navigator.mediaDevices?.getDisplayMedia) {
-  setStatus("A megosztáshoz HTTPS kell (vagy localhost). Nyisd meg a https:// címet.", "warn");
+  setStatus(t("status.needHttps"), "warn");
   $("#start").disabled = true;
 }
 

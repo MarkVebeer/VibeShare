@@ -12,7 +12,7 @@ export function lanIPv4s(): string[] {
   return out;
 }
 
-/** Visszaadja a cert + key PEM útvonalát; ha nincs, self-signed-et generál (LAN IP-kkel a SAN-ban). */
+/** Returns the cert + key PEM paths; generates a self-signed pair (with the LAN IPs in the SAN) if missing. */
 export async function ensureCerts(): Promise<{ cert: string; key: string }> {
   if (config.tlsCert && config.tlsKey) return { cert: config.tlsCert, key: config.tlsKey };
 
@@ -46,6 +46,6 @@ export async function ensureCerts(): Promise<{ cert: string; key: string }> {
   });
   writeFileSync(cert, pems.cert);
   writeFileSync(key, pems.private);
-  console.log(`[tls] self-signed cert generálva: ${dir}`);
+  console.log(`[tls] generated a self-signed certificate in ${dir}`);
   return { cert, key };
 }

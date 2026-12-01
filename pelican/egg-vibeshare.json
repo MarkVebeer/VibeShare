@@ -32,7 +32,7 @@
     },
     "scripts": {
         "installation": {
-            "script": "#!/bin/bash\n# VibeShare installation script\n# Server files: /mnt/server\n# Csak a kódot tölti le. A deploy/supervisor.js az első indításkor telepíti, teszteli és elindítja\n# a release-t, utána pedig minden push-t magától deployol. Újratelepítés csak a checkout resetjéhez kell.\nset -e\n\napt-get update -qq\napt-get install -y -qq git ca-certificates > /dev/null\n\nREPO=\"${GIT_REPO:-https://github.com/MarkVebeer/VibeShare.git}\"\nBRANCH=\"${GIT_BRANCH:-main}\"\n\nmkdir -p /mnt/server\ncd /mnt/server\ngit config --global --add safe.directory /mnt/server\n\nif [ -d .git ]; then\n    echo \"Updating existing VibeShare checkout from ${REPO} (${BRANCH})\"\n    git remote set-url origin \"${REPO}\"\n    git fetch --unshallow origin \"${BRANCH}\" 2>/dev/null || git fetch origin \"${BRANCH}\"\n    git reset --hard FETCH_HEAD\nelse\n    echo \"Cloning VibeShare from ${REPO} (${BRANCH})\"\n    rm -rf /tmp/vibeshare\n    git clone --branch \"${BRANCH}\" \"${REPO}\" /tmp/vibeshare\n    cp -a /tmp/vibeshare/. /mnt/server/\n    rm -rf /tmp/vibeshare\nfi\n\n# A release-ek a releases/<commit> mappában épülnek, a gyökérben nincs szükség függőségekre.\nrm -rf node_modules\n\ntest -f deploy/supervisor.js\n\necho \"-----------------------------------------\"\necho \"VibeShare installation completed\"\necho \"Press Start: the first start installs and tests the app (a few seconds).\"\necho \"-----------------------------------------\"\n",
+            "script": "#!/bin/bash\n# VibeShare installation script\n# Server files: /mnt/server\n# This only fetches the code. deploy/supervisor.js installs, tests and starts a release on first start\n# and deploys every push on its own afterwards, so a reinstall is only needed to reset the checkout.\nset -e\n\napt-get update -qq\napt-get install -y -qq git ca-certificates > /dev/null\n\nREPO=\"${GIT_REPO:-https://github.com/MarkVebeer/VibeShare.git}\"\nBRANCH=\"${GIT_BRANCH:-main}\"\n\nmkdir -p /mnt/server\ncd /mnt/server\ngit config --global --add safe.directory /mnt/server\n\nif [ -d .git ]; then\n    echo \"Updating existing VibeShare checkout from ${REPO} (${BRANCH})\"\n    git remote set-url origin \"${REPO}\"\n    git fetch --unshallow origin \"${BRANCH}\" 2>/dev/null || git fetch origin \"${BRANCH}\"\n    git reset --hard FETCH_HEAD\nelse\n    echo \"Cloning VibeShare from ${REPO} (${BRANCH})\"\n    rm -rf /tmp/vibeshare\n    git clone --branch \"${BRANCH}\" \"${REPO}\" /tmp/vibeshare\n    cp -a /tmp/vibeshare/. /mnt/server/\n    rm -rf /tmp/vibeshare\nfi\n\n# Releases are built in releases/<commit>; dependencies in the root are not used.\nrm -rf node_modules\n\ntest -f deploy/supervisor.js\n\necho \"-----------------------------------------\"\necho \"VibeShare installation completed\"\necho \"Press Start: the first start installs and tests the app (a few seconds).\"\necho \"-----------------------------------------\"\n",
             "container": "oven/bun:1-debian",
             "entrypoint": "bash"
         }
@@ -53,6 +53,20 @@
         },
         {
             "sort": 2,
+            "name": "Language",
+            "description": "Language of the viewer and share pages: en (English) or hu (Hungarian). A single page can still be opened in the other language with ?lang=en or ?lang=hu.",
+            "env_variable": "LANGUAGE",
+            "default_value": "en",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "required",
+                "string",
+                "in:en,hu"
+            ]
+        },
+        {
+            "sort": 3,
             "name": "Trust Proxy",
             "description": "Read the visitor IP and protocol from X-Forwarded-For / X-Forwarded-Proto. auto: only when the connection comes from a private or loopback address (the reverse proxy).",
             "env_variable": "TRUST_PROXY",
@@ -66,7 +80,7 @@
             ]
         },
         {
-            "sort": 3,
+            "sort": 4,
             "name": "Extra HTTPS Port",
             "description": "A second port with a self-signed certificate, only for running without a reverse proxy. Keep 0 behind a reverse proxy.",
             "env_variable": "HTTPS_PORT",
@@ -81,7 +95,7 @@
             ]
         },
         {
-            "sort": 4,
+            "sort": 5,
             "name": "STUN Servers",
             "description": "Comma separated STUN URLs for NAT traversal when viewers are outside the sharer's network.",
             "env_variable": "STUN_URLS",
@@ -95,7 +109,7 @@
             ]
         },
         {
-            "sort": 5,
+            "sort": 6,
             "name": "TURN URL",
             "description": "Optional TURN server (turn:host:3478) for networks where a direct connection is impossible. Only that traffic is relayed.",
             "env_variable": "TURN_URL",
@@ -109,7 +123,7 @@
             ]
         },
         {
-            "sort": 6,
+            "sort": 7,
             "name": "TURN Username",
             "description": "Username for the TURN server.",
             "env_variable": "TURN_USER",
@@ -123,7 +137,7 @@
             ]
         },
         {
-            "sort": 7,
+            "sort": 8,
             "name": "TURN Password",
             "description": "Password for the TURN server.",
             "env_variable": "TURN_PASS",
@@ -137,7 +151,7 @@
             ]
         },
         {
-            "sort": 8,
+            "sort": 9,
             "name": "Git Repository",
             "description": "Repository to install and update from.",
             "env_variable": "GIT_REPO",
@@ -150,7 +164,7 @@
             ]
         },
         {
-            "sort": 9,
+            "sort": 10,
             "name": "Git Branch",
             "description": "Branch to install from and deploy automatically on every push.",
             "env_variable": "GIT_BRANCH",
@@ -163,7 +177,7 @@
             ]
         },
         {
-            "sort": 10,
+            "sort": 11,
             "name": "Automatic Deploys",
             "description": "Deploy every push to the Git branch. Set to false to stay on the installed commit.",
             "env_variable": "AUTO_DEPLOY",
@@ -177,7 +191,7 @@
             ]
         },
         {
-            "sort": 11,
+            "sort": 12,
             "name": "Deploy Webhook Secret",
             "description": "Secret of the GitHub webhook pointing at PUBLIC_URL/__deploy/github, so pushes deploy within seconds. Leave empty to rely on polling only.",
             "env_variable": "DEPLOY_WEBHOOK_SECRET",
@@ -191,7 +205,7 @@
             ]
         },
         {
-            "sort": 12,
+            "sort": 13,
             "name": "Deploy Poll Interval",
             "description": "How often, in seconds, to check the branch for new commits in case a webhook is missed. 0 turns polling off.",
             "env_variable": "DEPLOY_POLL_SECONDS",
@@ -206,7 +220,7 @@
             ]
         },
         {
-            "sort": 13,
+            "sort": 14,
             "name": "GitHub Status Token",
             "description": "Fine-grained GitHub token for this repository only, with Commit statuses and Deployments set to Read and write. Shows deploy status next to each commit. Leave empty to turn this off.",
             "env_variable": "GITHUB_STATUS_TOKEN",

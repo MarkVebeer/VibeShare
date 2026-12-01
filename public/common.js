@@ -1,8 +1,19 @@
-/* Közös kliens kód (klasszikus script, ES2017 szintaxis – régi smart TV böngészőkön is fusson).
- * window.VS: Signal (WS signaling auto-reconnecttel), ticker, config, mDNS candidate fix. */
+/* Shared client code (classic script, ES2017 syntax, so it also runs on old smart TV browsers).
+ * window.VS: t (translations), Signal (WebSocket signaling with auto-reconnect), ticker, config,
+ * mDNS candidate fix. */
 (function () {
   "use strict";
   var VS = {};
+
+  /** Translated UI string. The server injects the dictionary (window.VS_I18N) into every page. */
+  VS.lang = window.VS_LANG || "en";
+  VS.t = function (key, vars) {
+    var dict = window.VS_I18N || {};
+    var s = Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : key;
+    return String(s).replace(/\{(\w+)\}/g, function (m, k) {
+      return vars && Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : m;
+    });
+  };
 
   VS.makeId = function () {
     return Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
@@ -23,8 +34,8 @@
   };
 
   /**
-   * Worker alapú ticker: háttérbe tett fülön a sima setInterval lelassul, a worker üzenet nem.
-   * A megosztó oldal szinte mindig háttérben van, miközben másik ablakot oszt meg.
+   * Worker-based ticker: in a background tab a plain setInterval is throttled, worker messages are not.
+   * The share page is almost always in the background while another window is being shared.
    */
   VS.ticker = function (ms, fn) {
     try {
@@ -38,7 +49,7 @@
     }
   };
 
-  /** Signaling kliens: soha nem adja fel, backoff max 2 s, app-szintű ping a félhalott socketekre. */
+  /** Signaling client: never gives up, backoff capped at 2 s, app-level ping to catch half-dead sockets. */
   function Signal(opts) {
     this.id = opts.id;
     this.role = opts.role;
@@ -92,7 +103,7 @@
     var ws = this.ws;
     if (!ws || ws.readyState !== 1) return;
     if (performance.now() - this.lastRx > 6000) {
-      // félhalott kapcsolat -> azonnali újracsatlakozás
+      // half-dead connection -> reconnect right away
       this.ws = null;
       try { ws.close(); } catch (e) {}
       this.onState(false);
@@ -114,9 +125,9 @@
   var MDNS = / [0-9a-f-]+\.local /i;
 
   /**
-   * Remote ICE candidate hozzáadása. A böngészők a helyi IP-t mDNS névvel (xyz.local) rejtik;
-   * ha az iskolai háló blokkolja a multicastot, ez nem oldódik fel -> nincs direkt LAN kapcsolat.
-   * Ezért a szerver által látott LAN IP-vel szintetizálunk egy extra host candidate-et.
+   * Adds a remote ICE candidate. Browsers hide local IPs behind mDNS names (xyz.local); if the
+   * school network blocks multicast these never resolve -> no direct LAN connection.
+   * So we also synthesize a host candidate with the LAN IP the server saw for that peer.
    */
   VS.addRemoteCandidate = async function (pc, cand, ip) {
     if (!cand) return;

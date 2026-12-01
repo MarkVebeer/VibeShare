@@ -2,11 +2,11 @@
 
 # VibeShare
 
-**Képernyőmegosztás táblára és TV-re, egyetlen elmentett linkkel.**
-Kis késleltetés, P2P videó, magától javuló kijelzők.
+**Screen sharing for classroom boards and TVs, with one saved link.**
+Low latency, peer-to-peer video, displays that heal themselves.
 
 [![Bun](https://img.shields.io/badge/runtime-Bun-f9f1e1?logo=bun&logoColor=black)](https://bun.sh)
-[![WebRTC](https://img.shields.io/badge/video-WebRTC%20P2P-1a7f53)](#hogyan-működik)
+[![WebRTC](https://img.shields.io/badge/video-WebRTC%20P2P-1a7f53)](#how-it-works)
 [![Pelican](https://img.shields.io/badge/deploy-Pelican%20egg-3b82f6)](#pelican-panel)
 [![Test](https://github.com/MarkVebeer/VibeShare/actions/workflows/test.yml/badge.svg)](https://github.com/MarkVebeer/VibeShare/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
@@ -15,63 +15,66 @@ Kis késleltetés, P2P videó, magától javuló kijelzők.
 
 ---
 
-A tanári gépen megnyitod a `/share` oldalt, és egy kattintással megosztod a képernyőt. Minden tábla, TV és projektor, amelyiken a nézői link meg van nyitva, azonnal mutatja a képet. Ha egy másik gép indít megosztást, **átveszi a képet** mindenhol. A TV-ken így soha nem kell semmit állítani.
+Open `/share` on the teacher's computer and share the screen with one click. Every board, TV and projector that has the viewer link open shows the picture right away. If another computer starts sharing, it **takes over** the picture everywhere. Nobody ever has to touch the TVs.
 
-## Mit tud
+## Features
 
-- 🎯 **Egy link a TV-re.** A nézői oldal `/` örökre ugyanaz. Ha nincs adás, „Várakozás megosztásra…” látszik, és amint valaki megoszt, magától megjelenik a kép.
-- ⚡ **Kis késleltetés.** WebRTC közvetlenül a megosztótól a kijelzőkig, H264 hardveres kódolással és minimális jitter bufferrel.
-- 🔀 **Feed-átvétel.** Az új megosztó kiszorítja a régit, a kijelzők fekete villanás nélkül váltanak.
-- 📈 **Tartalomfüggő bitrate.** Állóképnél (slide, kód) keveset küld, videónál felmegy a beállított plafonig, és minden néző a saját hálózatához kapja.
-- 🖥️ **A monitor beállításai az alapértékek.** Natív felbontás és frissítési frekvencia, ami a felületen felülírható.
-- 🛟 **Ultra stabil.** Ha a szerver újraindul vagy deploy fut, a videó megy tovább. A kijelzők minden hibából maguktól visszaállnak.
-- 🚀 **Pelican egg és automatikus deploy.** Push után teszt, majd élesítés. Ha valami elbukik, a régi verzió marad.
-- 🔒 **Reverse proxy mögött** (Caddy, nginx, Nginx Proxy Manager) HTTPS-sel és WebSockettel működik.
+- 🎯 **One link on the TV.** The viewer page `/` never changes. When nothing is shared it shows "Waiting for a share…", and the picture appears on its own as soon as someone shares.
+- ⚡ **Low latency.** WebRTC straight from the sharer to the displays, H264 hardware encoding, minimal jitter buffer.
+- 🔀 **Feed takeover.** A new sharer replaces the previous one, and displays switch without a black flash.
+- 📈 **Content-aware bitrate.** Little for static content (slides, code), up to the configured ceiling for video, and each viewer gets what its own network can carry.
+- 🖥️ **Defaults to the monitor's settings.** Native resolution and refresh rate, adjustable in the UI.
+- 🛟 **Very stable.** Video keeps flowing through server restarts and deploys, and displays recover from every failure on their own.
+- 🚀 **Pelican egg and automatic deploys.** Each push is tested, then deployed. If anything fails, the previous version stays live.
+- 🔒 **Works behind a reverse proxy** (Caddy, nginx, Nginx Proxy Manager) with HTTPS and WebSocket.
+- 🌐 **English and Hungarian UI**, chosen in Pelican (`LANGUAGE`) or per page with `?lang=`.
 
-## Hogyan működik
+## How it works
 
 <p align="center">
-  <img src="docs/architecture.svg" width="880" alt="A videó a tanári gépről közvetlenül, nézőnként külön WebRTC kapcsolaton megy minden kijelzőre; a Bun szerveren csak a WebSocket signaling halad át.">
+  <img src="docs/architecture.svg" width="880" alt="Video goes from the teacher's PC straight to every display over a separate WebRTC connection per viewer; only WebSocket signaling passes through the Bun server.">
 </p>
 
-A szerver csak összekapcsolja a böngészőket (signaling): ki oszt meg, kik nézik, és melyik kapcsolat hova menjen. A videó soha nem megy át rajta. A megosztó gép nézőnként egy közvetlen kapcsolatot nyit (csillag topológia), mert minden közbeiktatott lépés késleltetést jelentene. A szervernek és a proxynak így alig kell sávszélesség, és ha leállnak, a már futó adás megy tovább.
+The server only introduces the browsers to each other (signaling): who is sharing, who is watching, and which connection goes where. Video never passes through it. The sharer opens one direct connection per viewer (a star topology), because every hop in between would add latency. The server and the proxy therefore need almost no bandwidth, and if they go down, a running share keeps playing.
 
-## Gyorsstart (helyi gépen)
+## Quick start (local machine)
 
 ```bash
 bun install
 bun start
 ```
 
-A konzol kiírja a címeket:
+The console prints the addresses:
 
-| | Cím |
+| | Address |
 |---|---|
-| 📺 **Nézés** (ezt mentsd el a TV-n) | `http://<szerver-ip>:8080/` |
-| 🧑‍🏫 **Megosztás** másik gépről | `https://<szerver-ip>:8443/share` (self-signed cert, első alkalommal „Továbblépés”) |
-| 🧑‍🏫 **Megosztás** a szerver gépen | `http://localhost:8080/share` |
+| 📺 **Watch** (save this on the TV) | `http://<server-ip>:8080/` |
+| 🧑‍🏫 **Share** from another computer | `https://<server-ip>:8443/share` (self-signed certificate; accept it once) |
+| 🧑‍🏫 **Share** on the server machine | `http://localhost:8080/share` |
 
-A böngésző csak HTTPS-en enged képernyőt megosztani, ezért a sima HTTP-n kért `/share` magától átirányít HTTPS-re.
+Browsers only allow screen sharing over HTTPS, so a plain HTTP request for `/share` redirects to HTTPS on its own.
+
+For a Hungarian UI, start with `LANGUAGE=hu bun start`, or add `?lang=hu` to any page.
 
 ## Pelican Panel
 
-A repó tartalmaz egy kész egget: [`pelican/egg-vibeshare.json`](pelican/egg-vibeshare.json). A Bun image-et használja, és `bun deploy/supervisor.js`-sel indul.
+The repository ships a ready-made egg: [`pelican/egg-vibeshare.json`](pelican/egg-vibeshare.json). It uses the Bun image and starts with `bun deploy/supervisor.js`.
 
-1. Az admin felületen **Eggs → Import**, URL-ről:
+1. In the admin area open **Eggs → Import** and import from this URL:
    ```
    https://raw.githubusercontent.com/MarkVebeer/VibeShare/main/pelican/egg-vibeshare.json
    ```
-2. Hozz létre egy szervert ezzel az egg-gel. **Egy allocation elég**, a port a `SERVER_PORT`-ból jön. 256 MB RAM bőven sok.
-3. A **Startup** fülön töltsd ki a **Public URL**-t (pl. `https://share.example.com`). Az **Extra HTTPS Port** maradjon `0`.
-4. **Install**, majd **Start**. Az első indítás telepít és tesztel, ez pár másodperc. A `Server running on port` sor jelzi, hogy kész.
-5. Tegyél elé egy [reverse proxyt](#reverse-proxy).
+2. Create a server with this egg. **One allocation is enough**; the port comes from `SERVER_PORT`. 256 MB of RAM is plenty.
+3. On the **Startup** tab fill in **Public URL** (for example `https://share.example.com`) and pick a **Language** (`en` or `hu`). Keep **Extra HTTPS Port** at `0`.
+4. Press **Install**, then **Start**. The first start installs and tests the app, which takes a few seconds. The `Server running on port` line means it is ready.
+5. Put a [reverse proxy](#reverse-proxy) in front of it.
 
 ## Reverse proxy
 
-A proxy adja a HTTPS-t, mert a megosztó oldal csak így működik. A proxynak a **WebSocketet** (`/ws`) is át kell engednie. A videó nem megy át rajta.
+The proxy provides HTTPS, which the share page requires. It must also pass the **WebSocket** (`/ws`) through. Video does not go through the proxy.
 
 <details open>
-<summary><b>Caddy</b> (a WebSocketet magától kezeli)</summary>
+<summary><b>Caddy</b> (handles WebSocket on its own)</summary>
 
 ```caddy
 share.example.com {
@@ -107,118 +110,121 @@ server {
 <details>
 <summary><b>Nginx Proxy Manager</b></summary>
 
-Proxy Host a szerver IP-jére és portjára, **Websockets Support** bekapcsolva, SSL fülön Let's Encrypt cert és **Force SSL**.
+Add a Proxy Host pointing at the server's IP and port, turn on **Websockets Support**, and on the SSL tab request a Let's Encrypt certificate with **Force SSL**.
 </details>
 
-Proxy mögött a TV-re a `https://share.example.com/` címet mentsd el, megosztani pedig a `https://share.example.com/share` címen lehet.
+Behind the proxy, save `https://share.example.com/` on the TVs and share from `https://share.example.com/share`.
 
-A szerver akkor fogadja el az `X-Forwarded-For` és `X-Forwarded-Proto` headert, ha a kapcsolat privát vagy loopback címről érkezik (`TRUST_PROXY=auto`). Ez nem csak naplózáshoz kell. Ha a proxy és a gépek egy LAN-on vannak, ebből a címből tud a böngésző közvetlen LAN kapcsolatot építeni akkor is, ha az iskolai háló blokkolja az mDNS-t.
+The server accepts the `X-Forwarded-For` and `X-Forwarded-Proto` headers when the connection comes from a private or loopback address (`TRUST_PROXY=auto`). This matters for more than logging. When the proxy and the computers share a LAN, the browser uses that address to build a direct LAN connection even if the school network blocks mDNS.
 
-## Automatikus deploy
+## Automatic deploys
 
-A [`deploy/supervisor.js`](deploy/supervisor.js) minden új commitot magától élesít a `GIT_BRANCH`-ről. Webhookkal azonnal, enélkül `DEPLOY_POLL_SECONDS`-enként nézi meg a branchet.
+[`deploy/supervisor.js`](deploy/supervisor.js) deploys every new commit on `GIT_BRANCH` by itself. With a webhook it reacts right away; without one it checks the branch every `DEPLOY_POLL_SECONDS`.
 
 ```
-push ─▶ releases/<commit> ─▶ bun install ─▶ bun test ─▶ indítás belső porton ─▶ /health OK ─▶ átváltás
-                                   │              │                                  │
-                                   └──────────────┴──── hiba esetén a régi release fut tovább
+push ─▶ releases/<commit> ─▶ bun install ─▶ bun test ─▶ start on an internal port ─▶ /health OK ─▶ switch
+                                   │              │                                       │
+                                   └──────────────┴────── on failure the previous release keeps running
 ```
 
-- **Átváltás:** a régi release elengedi a publikus portot, az új azonnal megnyitja. Nincs HTTP proxy a release előtt, mert az a WebSocketen is késleltetne. Teszteléskor a böngészők 135 ms alatt csatlakoztak vissza, a P2P videó közben nem szakadt meg.
-- **Összeomlás** esetén a supervisor újraindítja az appot.
-- Az **utolsó három** release megmarad a `releases/` mappában.
-- **Állapot:** `<PUBLIC_URL>/__deploy/status`.
+- **Switch:** the previous release lets go of the public port and the new one opens it immediately. There is no HTTP proxy in front of the release, because it would add latency to the WebSocket too. In testing, browsers reconnected within 135 ms, and P2P video was never interrupted.
+- **Crashes:** the supervisor restarts the app.
+- **Retention:** the **last three** releases stay in `releases/`.
+- **Status:** `<PUBLIC_URL>/__deploy/status`.
 
-### Webhook (azonnali deploy)
+### Webhook (instant deploys)
 
-1. Válassz egy hosszú véletlen titkot, írd be a **Deploy Webhook Secret** mezőbe Pelicanben, majd indítsd újra a szervert.
-2. GitHubon: **Settings → Webhooks → Add webhook**.
-3. **Payload URL:** `<PUBLIC_URL>/__deploy/github`, **Content type:** `application/json`, **Secret:** ugyanaz a titok, **Just the push event**.
+1. Pick a long random secret, enter it as **Deploy Webhook Secret** in Pelican, and restart the server.
+2. On GitHub open **Settings → Webhooks → Add webhook**.
+3. **Payload URL:** `<PUBLIC_URL>/__deploy/github`, **Content type:** `application/json`, **Secret:** the same secret, **Just the push event**.
 
-### GitHub státusz (opcionális)
+### GitHub status (optional)
 
-Egy fine-grained token csak erre a repóra, **Commit statuses** és **Deployments** jogosultsággal (Read and write), a **GitHub Status Token** mezőbe írva. Ezután minden commit mellett látszik, hogy épül, él vagy elbukott, a repó oldalsávjában pedig megjelenik egy **production** deployment.
+Create a fine-grained token for this repository only, with **Commit statuses** and **Deployments** set to **Read and write**, and enter it as **GitHub Status Token**. Every commit then shows whether it is building, live or failed, and a **production** deployment appears in the repository sidebar.
 
-### Tudnivalók
+### Good to know
 
-- A `deploy/` mappa változását a futó supervisor csak a szerver újraindításakor tölti be. A konzol szól erről.
-- Az **Automatic Deploys** `false` értékével a telepített commiton marad a szerver.
-- **Visszaállás:** revert és push. Commit nélkül: állítsd le a szervert, írj egy régebbi commitot a `releases/current` fájlba, állítsd az **Automatic Deploys**-t `false`-ra, és indítsd el.
+- A change to `deploy/` reaches the app, but the running supervisor only loads its new code when the server restarts. The console says so.
+- Set **Automatic Deploys** to `false` to stay on the installed commit.
+- **Rolling back:** revert and push. Without a commit: stop the server, write an older commit from `releases/` into `releases/current`, set **Automatic Deploys** to `false`, and start it.
 
-## Minőség és bitrate
+## Quality and bitrate
 
-A megosztó oldalon beállított **max bitrate csak plafon**. A tényleges érték két dolgon múlik:
+The **max bitrate** on the share page is **only a ceiling**. The actual value depends on two things:
 
-| | Mi alapján | Mit állít |
+| | Based on | What it sets |
 |---|---|---|
-| **Tartalom** | Egy mozgásdetektor 64×36-os mintákon méri, mekkora rész változik és milyen gyakran. | **Statikus** (slide, kód): a plafon 35%-a, max 30 fps, éles felbontás. **Közepes** (görgetés): 60%. **Mozgás** (videó): 100%, az fps-t tartja. |
-| **Nézőnként a háló** | Csomagvesztés, eldobott kockák, valódi fagyás a néző visszajelzése alapján. | Hiba esetén azonnal −30%, utána 2 s-enként +10%. Nagy visszaesésnél a felbontást is csökkenti. |
+| **Content** | A motion detector measures how much of a 64×36 sample changes, and how often. | **Static** (slides, code): 35% of the ceiling, max 30 fps, sharp resolution. **Medium** (scrolling): 60%. **Motion** (video): 100%, keeps the frame rate. |
+| **Each viewer's network** | Packet loss, dropped frames and real freezes from the viewer's feedback. | Cuts 30% immediately on trouble, then gives back 10% every 2 s. On a large drop it also lowers the resolution. |
 
-Megadható **teljes feltöltési limit** is, ez a nézők között oszlik el. A tartalom felismerése kézzel is felülírható („Szöveg / slide” vagy „Videó / mozgás”).
+An optional **total upload limit** is split between the viewers. Content detection can be overridden by hand ("Text / slides" or "Video / motion").
 
-## Stabilitás
+## Stability
 
-| Mi történik | Mi lesz |
+| What happens | Result |
 |---|---|
-| A szerver újraindul vagy deploy fut | A videó megy tovább. A böngészők egy pillanat alatt visszacsatlakoznak, a TV-k nem kapcsolnak várakozásra. |
-| Egy néző kapcsolata megszakad | ICE restart, ha az nem segít, új kapcsolat. A heartbeat 4 s csend után új kapcsolatot kér. |
-| 30 s-ig nincs kép, de a szerver elérhető | A TV oldal újratölti magát. |
-| A megosztó a böngésző „Megosztás leállítása” gombjára kattint | A TV-k várakozó képernyőt mutatnak, a következő megosztásra maguktól átváltanak. |
-| Az iskolai háló blokkolja az mDNS-t | A szerver által látott LAN IP-vel is próbál közvetlen kapcsolatot. |
+| The server restarts or a deploy runs | Video keeps flowing. Browsers reconnect in a moment, and TVs don't drop to the waiting screen. |
+| A viewer's connection breaks | ICE restart; if that doesn't help, a new connection. After 4 s of silence the heartbeat requests a new connection. |
+| No picture for 30 s while the server is reachable | The TV page reloads itself. |
+| The sharer clicks the browser's "Stop sharing" button | TVs show the waiting screen and switch to the next share on their own. |
+| The school network blocks mDNS | A direct connection is also attempted with the LAN IP the server saw. |
 
-A nézői oldal régi smart TV böngészőkre is készült: klasszikus script, ES2017 szintaxis.
+The viewer page is written for old smart TV browsers too: a classic script with ES2017 syntax.
 
-## Konfiguráció
+## Configuration
 
-Pelicanben a **Startup** fülön állítható, máshol környezeti változóval.
+On Pelican these are on the **Startup** tab; elsewhere use environment variables.
 
-| Változó | Alap | |
+| Variable | Default | |
 |---|---|---|
-| `SERVER_PORT` / `PORT` | `8080` | publikus HTTP port |
-| `PUBLIC_URL` | – | a reverse proxy HTTPS címe |
-| `TRUST_PROXY` | `auto` | `X-Forwarded-*` elfogadása (`auto` / `true` / `false`) |
-| `HTTPS_PORT` | `8443` | saját HTTPS port proxy nélküli LAN futtatáshoz, `0` = ki (Pelicanben `0`) |
-| `TLS_CERT`, `TLS_KEY` | – | saját cert a HTTPS porthoz (különben self-signed a `certs/` mappába) |
-| `STUN_URLS` | Google, Cloudflare | vesszővel elválasztva |
-| `TURN_URL`, `TURN_USER`, `TURN_PASS` | – | csak ha interneten át szigorú NAT miatt nem jön létre közvetlen kapcsolat |
-| `SHARER_GRACE_MS` / `VIEWER_GRACE_MS` | `8000` / `10000` | ennyi ideig vár egy lecsatlakozott kliensre |
+| `SERVER_PORT` / `PORT` | `8080` | public HTTP port |
+| `PUBLIC_URL` | – | the reverse proxy's HTTPS address |
+| `LANGUAGE` | `en` | UI language: `en` or `hu` (a page can still use `?lang=`) |
+| `TRUST_PROXY` | `auto` | accept `X-Forwarded-*` (`auto` / `true` / `false`) |
+| `HTTPS_PORT` | `8443` | own HTTPS port for running on a LAN without a proxy, `0` = off (`0` on Pelican) |
+| `TLS_CERT`, `TLS_KEY` | – | own certificate for the HTTPS port (otherwise self-signed into `certs/`) |
+| `STUN_URLS` | Google, Cloudflare | comma separated |
+| `TURN_URL`, `TURN_USER`, `TURN_PASS` | – | only if a strict NAT across the internet blocks direct connections |
+| `SHARER_GRACE_MS` / `VIEWER_GRACE_MS` | `8000` / `10000` | how long a disconnected client is waited for |
 | `GIT_BRANCH` | `main` | deploy branch |
-| `AUTO_DEPLOY` | `true` | automatikus deploy |
-| `DEPLOY_WEBHOOK_SECRET` | – | GitHub webhook titok |
-| `DEPLOY_POLL_SECONDS` | `120` | polling gyakorisága, `0` = ki |
-| `GITHUB_STATUS_TOKEN` | – | commit státusz és deployment GitHubon |
+| `AUTO_DEPLOY` | `true` | automatic deploys |
+| `DEPLOY_WEBHOOK_SECRET` | – | GitHub webhook secret |
+| `DEPLOY_POLL_SECONDS` | `120` | polling interval, `0` = off |
+| `GITHUB_STATUS_TOKEN` | – | commit status and deployments on GitHub |
 
-## Hibaelhárítás
+## Troubleshooting
 
-| Tünet | Teendő |
+| Symptom | What to do |
 |---|---|
-| A „Megosztás indítása” gomb szürke | Nem HTTPS-en vagy. Proxy mögött nézd meg a `PUBLIC_URL`-t, helyben a `:8443` címet. |
-| A megosztó oldal „szerver: újracsatlakozás…” állapotban ragad | A proxy nem engedi át a WebSocketet. Nginxben kell az `Upgrade` / `Connection` header. |
-| A TV-n nincs kép, a megosztó táblázatában a néző nem `connected` | A két gép nem lát egymásra. Ugyanazon a hálón vannak? Interneten át szükség lehet `TURN_URL`-re. |
-| Akad vagy homályos a kép | Nézd meg a megosztó oldalon a **Limit** oszlopot. `cpu` esetén a megosztó gép gyenge, ilyenkor csökkentsd a felbontást vagy az fps-t. `bandwidth` esetén a hálózat szűk. |
-| Nem élesedett egy push | A konzolban a `[deploy]` sorok megmondják, melyik lépés bukott el, a régi release fut tovább. |
-| Pontos számok a TV-n | Írd a nézői link végére: `?debug` |
+| The "Start sharing" button is greyed out | You are not on HTTPS. Behind a proxy check `PUBLIC_URL`; locally use the `:8443` address. |
+| The share page is stuck on "server: reconnecting…" | The proxy doesn't pass the WebSocket. nginx needs the `Upgrade` / `Connection` headers. |
+| No picture on the TV, and the viewer isn't `connected` in the sharer's table | The two machines can't reach each other. Are they on the same network? Across the internet you may need `TURN_URL`. |
+| The picture stutters or is blurry | Check the **Limit** column on the share page. `cpu` means the sharing computer is too weak, so lower the resolution or frame rate. `bandwidth` means the network is tight. |
+| A push wasn't deployed | The `[deploy]` lines in the console name the failed step; the previous release keeps running. |
+| Exact numbers on the TV | Add `?debug` to the viewer link. |
 
-Késleltetés mérése: oszd meg a `/clock` oldalt, és fotózd le egyszerre a monitort és a TV-t. A két szám különbsége a teljes késleltetés.
+To measure latency, share the `/clock` page and take one photo of the monitor and the TV together. The difference between the two numbers is the end-to-end latency.
 
-## Fejlesztés
+## Development
 
 ```bash
-bun run dev      # szerver figyelt újratöltéssel
-bun test         # tesztek
-bun run egg      # Pelican egg újragenerálása a pelican/build-egg.ts-ből
+bun run dev      # server with watch-mode reload
+bun test         # tests
+bun run egg      # regenerate the Pelican egg from pelican/build-egg.ts
 ```
 
 ```
-src/          Bun szerver: HTTP, signaling, reverse proxy kezelés, cert
-public/       böngésző kód: megosztó (sharer.js, abr.js) és néző (viewer.js)
-deploy/       supervisor: automatikus deploy, webhook, GitHub státusz
-pelican/      Pelican egg és telepítő szkript
-docs/         ábrák
+src/          Bun server: HTTP, signaling, reverse proxy support, i18n, certificates
+public/       browser code: sharer (sharer.js, abr.js) and viewer (viewer.js)
+deploy/       supervisor: automatic deploys, webhook, GitHub status
+pelican/      Pelican egg and install script
+docs/         diagrams
 ```
 
-A GitHub Actions minden pushnál és pull requestnél lefuttatja a teszteket, és ellenőrzi, hogy az egg naprakész-e a `pelican/build-egg.ts`-hez képest.
+**Translations** live in [`src/i18n.ts`](src/i18n.ts). Pages use `{{key}}` tokens that the server fills in, and scripts call `VS.t("key")`. To add a language, add it to `LANGS`, copy the `en` block and translate it, then add the code to the **Language** variable in `pelican/build-egg.ts`. The tests check that every language has the same keys and placeholders, and that every key used in the pages and scripts exists.
 
-## Licenc
+GitHub Actions runs the tests on every push and pull request, and checks that the egg is up to date with `pelican/build-egg.ts`.
+
+## License
 
 [MIT](LICENSE)

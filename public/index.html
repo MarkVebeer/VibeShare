@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="hu">
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VibeShare</title>
+<title>{{viewer.title}}</title>
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
   video { position: fixed; inset: 0; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; background: #000; opacity: 0; }
@@ -30,10 +30,10 @@
 <video id="vb" autoplay muted playsinline></video>
 <div id="wait" class="on">
   <div class="pulse"></div>
-  <b>Várakozás megosztásra…</b>
-  <small>Megosztás indítása: <span id="share-url"></span></small>
+  <b>{{viewer.waiting}}</b>
+  <small>{{viewer.startAt}} <span id="share-url"></span></small>
 </div>
-<button id="sound" hidden>🔊 Hang bekapcsolása (OK)</button>
+<button id="sound" hidden>{{viewer.sound}}</button>
 <div id="dbg" hidden></div>
 <script src="/common.js"></script>
 <script src="/viewer.js"></script>

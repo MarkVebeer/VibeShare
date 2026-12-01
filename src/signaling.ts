@@ -2,9 +2,9 @@ import type { ServerWebSocket, WebSocketHandler } from "bun";
 import { config } from "./config";
 
 /**
- * Signaling: a szerver csak üzeneteket továbbít, médiát soha.
- * Egyetlen globális "szoba": egy broadcaster (megosztó), akárhány néző.
- * Új megosztó claim-je azonnal átveszi a feedet ("stealing").
+ * Signaling: the server only relays messages, never media.
+ * One global "room": one broadcaster (sharer) and any number of viewers.
+ * A new sharer's claim takes over the feed immediately.
  */
 
 export type WsData = { id: string | null; ip: string };
@@ -21,9 +21,9 @@ const clients = new Map<string, Client>();
 let broadcaster: string | null = null;
 
 /**
- * Induláskor (újraindítás / deploy után) még nem tudjuk, ki oszt meg: a megosztó pár száz ms-on
- * belül visszacsatlakozik és visszaveszi a slotot. Addig a nézőknek nem mondjuk, hogy "nincs adás",
- * különben eldobnák a még élő P2P kapcsolatot. A türelmi idő végén tisztázzuk az állapotot.
+ * Right after a start (restart or deploy) we don't know who is sharing yet: the sharer reconnects
+ * within a few hundred ms and reclaims the slot. Until then viewers are not told "nothing is on",
+ * or they would drop P2P links that are still alive. The state is settled when the grace period ends.
  */
 const startedAt = Date.now();
 const settling = () => Date.now() - startedAt < config.sharerGraceMs;
@@ -45,17 +45,17 @@ function claim(id: string) {
   if (prev && prev !== id) send(clients.get(prev), { t: "replaced", by: id });
   broadcaster = id;
   if (prev !== id) {
-    console.log(`[sig] broadcaster -> ${id}${prev ? ` (átvette ${prev}-tól)` : ""}`);
+    console.log(`[sig] broadcaster -> ${id}${prev ? ` (took over from ${prev})` : ""}`);
     toViewers({ t: "broadcaster", id });
   }
-  // Mindig elküldjük a nézőlistát, a sharer ez alapján egyezteti a PeerConnection-jeit.
+  // Always send the viewer list; the sharer reconciles its peer connections against it.
   send(clients.get(id), { t: "viewers", list: viewers().map((v) => ({ id: v.id, ip: v.ip })) });
 }
 
 function release(id: string) {
   if (broadcaster !== id) return;
   broadcaster = null;
-  console.log(`[sig] broadcaster -> nincs`);
+  console.log(`[sig] broadcaster -> none`);
   toViewers({ t: "broadcaster", id: null });
 }
 
@@ -86,8 +86,8 @@ function onHello(ws: ServerWebSocket<WsData>, msg: any) {
     if (broadcaster) send(clients.get(broadcaster), { t: "viewer-joined", id, ip: c.ip });
   } else {
     send(c, { t: "welcome", id, broadcaster, settling: settling() });
-    // Újracsatlakozó, épp megosztó sharer: ha még övé a slot (vagy szabad), folytatja.
-    // Friss, el nem küldött claim (a WS még nem élt, amikor a user megnyomta) -> átveszi.
+    // A fresh claim that couldn't be sent (the socket wasn't open when the user pressed start) takes over.
+    // A reconnecting sharer that is still sharing resumes if the slot is still its own, or free.
     if (msg.claim) claim(id);
     else if (msg.active) {
       if (broadcaster === id || broadcaster === null) claim(id);
@@ -106,9 +106,9 @@ function onLeave(c: Client) {
 }
 
 export const websocket: WebSocketHandler<WsData> = {
-  idleTimeout: 15, // Bun magától pingel; halott socketet 15 s után eldob
+  idleTimeout: 15, // Bun pings on its own and drops a dead socket after 15 s
   sendPings: true,
-  perMessageDeflate: false, // latency > tömörítés
+  perMessageDeflate: false, // latency over compression
   message(ws, raw) {
     let msg: any;
     try {
@@ -133,7 +133,7 @@ export const websocket: WebSocketHandler<WsData> = {
         break;
       case "signal": {
         const to = clients.get(String(msg.to));
-        // ip: a küldő szerver által látott címe – mDNS (.local) candidate-ek feloldásához
+        // ip: the sender's address as the server sees it, used to resolve mDNS (.local) candidates
         send(to, { t: "signal", from: id, ip: me.ip, data: msg.data });
         break;
       }
@@ -148,7 +148,7 @@ export const websocket: WebSocketHandler<WsData> = {
     const c = clients.get(id);
     if (!c || c.ws !== ws) return;
     c.ws = null;
-    // Grace: a P2P média megy tovább WS nélkül is, ne bontsunk feleslegesen.
+    // Grace period: P2P media keeps flowing without the socket, so don't tear anything down early.
     const grace = c.role === "sharer" ? config.sharerGraceMs : config.viewerGraceMs;
     c.leaveTimer = setTimeout(() => onLeave(c), grace);
   },
