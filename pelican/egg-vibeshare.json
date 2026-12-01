@@ -96,15 +96,15 @@
         {
             "sort": 5,
             "name": "Login Required For",
-            "description": "all: every page needs a login (each TV signs in once and stays signed in). share: only the share page; the viewer link stays open.",
+            "description": "share: only the share page needs a login; anyone can watch the viewer link. all: every page needs a login (each TV signs in once and stays signed in).",
             "env_variable": "AUTH_SCOPE",
-            "default_value": "all",
+            "default_value": "share",
             "user_viewable": true,
             "user_editable": true,
             "rules": [
                 "required",
                 "string",
-                "in:all,share"
+                "in:share,all"
             ]
         },
         {

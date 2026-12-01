@@ -28,7 +28,7 @@ Open `/share` on the teacher's computer and share the screen with one click. Eve
 - 🚀 **Pelican egg and automatic deploys.** Each push is tested, then deployed. If anything fails, the previous version stays live.
 - 🔒 **Works behind a reverse proxy** (Caddy, nginx, Nginx Proxy Manager) with HTTPS and WebSocket.
 - 🌐 **English and Hungarian UI**, chosen in Pelican (`LANGUAGE`) or per page with `?lang=`.
-- 🔑 **Optional login** with a username and password set in Pelican. Each TV signs in once and stays signed in.
+- 🔑 **Optional login for sharing** with a username and password set in Pelican. Only the share page asks for it by default; anyone can watch.
 - 📺 **Always fullscreen** on the TVs: any remote button goes fullscreen, and installed as an app it starts fullscreen.
 - ⏩ **Catch-up:** a display that falls behind live jumps back to live on its own, without a black frame.
 
@@ -68,7 +68,7 @@ The repository ships a ready-made egg: [`pelican/egg-vibeshare.json`](pelican/eg
    https://raw.githubusercontent.com/MarkVebeer/VibeShare/main/pelican/egg-vibeshare.json
    ```
 2. Create a server with this egg. **One allocation is enough**; the port comes from `SERVER_PORT`. 256 MB of RAM is plenty.
-3. On the **Startup** tab fill in **Public URL** (for example `https://share.example.com`) and pick a **Language** (`en` or `hu`). To require a login, set **Login Username** and **Login Password** (see [Login](#login)). Keep **Extra HTTPS Port** at `0`.
+3. On the **Startup** tab fill in **Public URL** (for example `https://share.example.com`) and pick a **Language** (`en` or `hu`). To protect the share page, set **Login Username** and **Login Password** (see [Login](#login)). Keep **Extra HTTPS Port** at `0`.
 4. Press **Install**, then **Start**. The first start installs and tests the app, which takes a few seconds. The `Server running on port` line means it is ready.
 5. Put a [reverse proxy](#reverse-proxy) in front of it.
 
@@ -95,10 +95,10 @@ The share page shows it per viewer in the **Viewer side** column: decoded fps, `
 
 ## Login
 
-Set a password (`AUTH_PASSWORD`, on Pelican **Login Password**) and the site asks for it. Without a password there is no login.
+Set a password (`AUTH_PASSWORD`, on Pelican **Login Password**) and the share page asks for it; by default the viewer link stays open to everyone. Without a password there is no login.
 
 - **Username:** `AUTH_USERNAME`. Leave it empty to ask for the password only.
-- **What is protected:** `AUTH_SCOPE=all` (default) protects every page, the viewer link too. `share` protects only the share page; the viewer link stays open, but only a signed-in browser can start sharing.
+- **What is protected:** `AUTH_SCOPE=share` (default) protects only the share page: anyone can watch the viewer link, but only a signed-in browser can start sharing. `all` protects every page, the viewer link too (each TV signs in once).
 - **Stays signed in:** a sign-in is remembered for `AUTH_SESSION_DAYS` (365 by default), across server restarts and deploys. A TV signs in once with the remote, and after that the saved link keeps working.
 - **Signing everyone out:** change the password. Every existing sign-in stops working.
 - **Brute force:** after 5 wrong attempts in 10 minutes an address is locked out for 10 minutes.
@@ -220,7 +220,7 @@ On Pelican these are on the **Startup** tab; elsewhere use environment variables
 | `LANGUAGE` | `en` | UI language: `en` or `hu` (a page can still use `?lang=`) |
 | `AUTH_USERNAME` | – | login username (empty: password only) |
 | `AUTH_PASSWORD` | – | login password; empty turns the login off |
-| `AUTH_SCOPE` | `all` | `all`: every page needs a login, `share`: only the share page |
+| `AUTH_SCOPE` | `share` | `share`: only the share page needs a login (anyone can watch), `all`: every page |
 | `AUTH_SESSION_DAYS` | `365` | how long a sign-in is remembered |
 | `TRUST_PROXY` | `auto` | accept `X-Forwarded-*` (`auto` / `true` / `false`) |
 | `HTTPS_PORT` | `8443` | own HTTPS port for running on a LAN without a proxy, `0` = off (`0` on Pelican) |
@@ -247,7 +247,7 @@ On Pelican these are on the **Startup** tab; elsewhere use environment variables
 | A TV is noticeably behind the others | See the **Viewer side** column: a high `lag` with a `cap` means its decoder is the bottleneck. Lower the resolution or fps, or try VP8. |
 | The TV doesn't go fullscreen on open | Browsers need a button press first; press any button, or install the link as an app (see [Fullscreen on the TVs](#fullscreen-on-the-tvs)). |
 | "Too many attempts" on the login page | Wait 10 minutes, or restart the server to clear the lockout. |
-| A TV suddenly shows the login page | The password was changed or the sign-in expired (`AUTH_SESSION_DAYS`). Sign in once more. |
+| A TV suddenly shows the login page | Only with `AUTH_SCOPE=all`: the password was changed or the sign-in expired (`AUTH_SESSION_DAYS`). Sign in once more. |
 
 To measure latency, share the `/clock` page and take one photo of the monitor and the TV together. The difference between the two numbers is the end-to-end latency.
 

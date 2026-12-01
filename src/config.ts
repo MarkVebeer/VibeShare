@@ -23,13 +23,13 @@ export const config = {
   /** UI language: en or hu. Pages also accept ?lang=xx. */
   language: (isLang(lang) ? lang : "en") as Lang,
   /**
-   * Optional login. On when AUTH_PASSWORD is set. AUTH_SCOPE "all" protects every page (TVs sign in
-   * once), "share" only the share page. Sessions last AUTH_SESSION_DAYS.
+   * Optional login. On when AUTH_PASSWORD is set. AUTH_SCOPE "share" (default) protects only the share page,
+   * so anyone can watch; "all" protects every page (TVs sign in once). Sessions last AUTH_SESSION_DAYS.
    */
   auth: {
     username: (env.AUTH_USERNAME || "").trim(),
     password: env.AUTH_PASSWORD || "",
-    scope: env.AUTH_SCOPE === "share" ? "share" : "all",
+    scope: env.AUTH_SCOPE === "all" ? "all" : "share",
     sessionDays: Math.max(1, num(env.AUTH_SESSION_DAYS, 365)),
   } satisfies AuthSettings as AuthSettings,
   /**
