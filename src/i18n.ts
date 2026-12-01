@@ -13,6 +13,7 @@ const en = {
   "viewer.waiting": "Waiting for a share…",
   "viewer.startAt": "Start sharing at:",
   "viewer.sound": "🔊 Turn on sound (OK)",
+  "viewer.fullscreenHint": "Press any button for full screen",
 
   // share page
   "share.title": "VibeShare – Share",
@@ -96,6 +97,7 @@ const hu: Record<Key, string> = {
   "viewer.waiting": "Várakozás megosztásra…",
   "viewer.startAt": "Megosztás indítása:",
   "viewer.sound": "🔊 Hang bekapcsolása (OK)",
+  "viewer.fullscreenHint": "Teljes képernyő: nyomj meg egy gombot",
 
   "share.title": "VibeShare – Megosztás",
   "share.server": "szerver…",

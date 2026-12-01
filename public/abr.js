@@ -135,6 +135,9 @@ export class LinkRate {
     this.lastUp = 0;
     this.prev = null;
     this.info = {};
+    this.fpsCap = Infinity; // per-viewer frame rate cap for TVs that can't decode fast enough
+    this.decodeSlowSince = 0;
+    this.lastFpsChange = 0;
   }
 
   /** stats: RTCStatsReport, fb: the viewer's feedback (or null) */
@@ -176,7 +179,31 @@ export class LinkRate {
     // With a static picture the capture produces few frames, which the viewer counts as "freezes":
     // that is not a network problem. Freezes only count while the sharer is sending steadily (>= 15 fps).
     const realFreeze = fb && fb.freezes > 0 && (info.fps || 0) >= 15;
-    const bad = (info.loss || 0) > 0.05 || dropRate > 0.1 || realFreeze;
+    // The viewer plays behind live (jitter buffer + decode): typically a TV whose decoder is too slow.
+    const lagging = fb && fb.lag != null && fb.lag > 250;
+    const bad = (info.loss || 0) > 0.05 || dropRate > 0.1 || realFreeze || lagging;
+
+    // Decode-bound: the viewer decodes clearly fewer frames than we send and falls behind.
+    // Cap this viewer's frame rate near what it manages, and give it back slowly once it keeps up.
+    if (fb && fb.lag != null) {
+      const sent = info.fps || 0;
+      if (fb.lag > 120 && sent >= 20 && fb.fps < sent * 0.75) {
+        if (!this.decodeSlowSince) this.decodeSlowSince = now;
+        if (now - this.decodeSlowSince > 3000) {
+          this.fpsCap = Math.max(15, Math.min(this.fpsCap, Math.floor(fb.fps / 5) * 5 || 15));
+          this.decodeSlowSince = now;
+          this.lastFpsChange = now;
+        }
+      } else {
+        this.decodeSlowSince = 0;
+        if (fb.lag < 80 && this.fpsCap !== Infinity && now - this.lastFpsChange > 10000) {
+          this.fpsCap = this.fpsCap >= 55 ? Infinity : this.fpsCap + 5;
+          this.lastFpsChange = now;
+        }
+      }
+    }
+    info.fpsCap = this.fpsCap;
+
     if (bad) {
       if (now - this.lastDown > 900) {
         this.vcap = Math.max(0.1, this.vcap * 0.7);

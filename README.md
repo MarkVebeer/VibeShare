@@ -29,6 +29,8 @@ Open `/share` on the teacher's computer and share the screen with one click. Eve
 - 🔒 **Works behind a reverse proxy** (Caddy, nginx, Nginx Proxy Manager) with HTTPS and WebSocket.
 - 🌐 **English and Hungarian UI**, chosen in Pelican (`LANGUAGE`) or per page with `?lang=`.
 - 🔑 **Optional login** with a username and password set in Pelican. Each TV signs in once and stays signed in.
+- 📺 **Always fullscreen** on the TVs: any remote button goes fullscreen, and installed as an app it starts fullscreen.
+- ⏩ **Catch-up:** a display that falls behind live jumps back to live on its own, without a black frame.
 
 ## How it works
 
@@ -69,6 +71,27 @@ The repository ships a ready-made egg: [`pelican/egg-vibeshare.json`](pelican/eg
 3. On the **Startup** tab fill in **Public URL** (for example `https://share.example.com`) and pick a **Language** (`en` or `hu`). To require a login, set **Login Username** and **Login Password** (see [Login](#login)). Keep **Extra HTTPS Port** at `0`.
 4. Press **Install**, then **Start**. The first start installs and tests the app, which takes a few seconds. The `Server running on port` line means it is ready.
 5. Put a [reverse proxy](#reverse-proxy) in front of it.
+
+## Fullscreen on the TVs
+
+The viewer page always aims for fullscreen. Browsers only allow fullscreen after a user action, so:
+
+- **On open** it tries right away (some TV browsers allow it).
+- **Any button** on the remote (or a click/touch) switches to fullscreen. The **back** button still leaves fullscreen as usual, and the next button press goes back into it.
+- A hint ("Press any button for full screen") shows for a few seconds when the page isn't fullscreen.
+- **Starting fullscreen with no button press at all:** install the viewer link as an app. In Chrome / Edge / Android TV use **Install app** or **Add to home screen**; the app opens fullscreen every time (the page ships a web app manifest with `display: fullscreen`). Installing needs HTTPS, so use the reverse proxy address. Alternatively start the browser in kiosk mode, e.g. `chrome --kiosk https://share.example.com/`.
+
+Self-healing keeps fullscreen too: a stuck display first rebuilds its connection in place, and only reloads the page (which leaves fullscreen) after two minutes without a picture.
+
+## Latency and catch-up
+
+Some TVs play behind live because their browser's decoder can't keep up, while a laptop on the same network is fine. Live WebRTC video can't simply be played faster (browsers ignore `playbackRate` for live streams), so VibeShare handles it differently:
+
+1. **Every display measures how far behind it is**: the time from a packet's arrival to the decoded frame (jitter buffer + decode). On a LAN that is normally 10–40 ms.
+2. **Catch-up:** above 150 ms for 2 s, it asks for a minimal jitter buffer again. If it is still behind after 5 s, it builds a fresh connection **next to the current one**. The fresh stream starts at live and plays in a hidden video element, then swaps to the front, so the jump to live has no black frame. At most one catch-up per 20 s, and at most 3 per 2 minutes.
+3. **Slow TVs get a lighter stream, the others don't:** if a display stays behind or decodes clearly fewer frames than are sent, the sharer lowers the bitrate, then the resolution, and caps the frame rate **for that display only**, near what it can decode. The cap is given back step by step once the display keeps up.
+
+The share page shows it per viewer in the **Viewer side** column: decoded fps, `lag`, dropped frames, `cap` (frame rate cap) and `↻` (catch-ups). On a TV, add `?debug` to the link to see the same numbers. If a TV is still slow, try a lower resolution or 30 fps on the share page, or another codec (some TVs decode VP8 with less delay than H264).
 
 ## Login
 
@@ -179,7 +202,8 @@ An optional **total upload limit** is split between the viewers. Content detecti
 |---|---|
 | The server restarts or a deploy runs | Video keeps flowing. Browsers reconnect in a moment, and TVs don't drop to the waiting screen. |
 | A viewer's connection breaks | ICE restart; if that doesn't help, a new connection. After 4 s of silence the heartbeat requests a new connection. |
-| No picture for 30 s while the server is reachable | The TV page reloads itself. |
+| A display falls behind live | It catches up on its own with a seamless reconnect, see [Latency and catch-up](#latency-and-catch-up). |
+| No picture for 30 s while the server is reachable | The display rebuilds its connection in place (stays fullscreen); after 2 minutes it reloads the page. |
 | The sharer clicks the browser's "Stop sharing" button | TVs show the waiting screen and switch to the next share on their own. |
 | The school network blocks mDNS | A direct connection is also attempted with the LAN IP the server saw. |
 
@@ -220,6 +244,8 @@ On Pelican these are on the **Startup** tab; elsewhere use environment variables
 | The picture stutters or is blurry | Check the **Limit** column on the share page. `cpu` means the sharing computer is too weak, so lower the resolution or frame rate. `bandwidth` means the network is tight. |
 | A push wasn't deployed | The `[deploy]` lines in the console name the failed step; the previous release keeps running. |
 | Exact numbers on the TV | Add `?debug` to the viewer link. |
+| A TV is noticeably behind the others | See the **Viewer side** column: a high `lag` with a `cap` means its decoder is the bottleneck. Lower the resolution or fps, or try VP8. |
+| The TV doesn't go fullscreen on open | Browsers need a button press first; press any button, or install the link as an app (see [Fullscreen on the TVs](#fullscreen-on-the-tvs)). |
 | "Too many attempts" on the login page | Wait 10 minutes, or restart the server to clear the lockout. |
 | A TV suddenly shows the login page | The password was changed or the sign-in expired (`AUTH_SESSION_DAYS`). Sign in once more. |
 
@@ -231,6 +257,7 @@ To measure latency, share the `/clock` page and take one photo of the monitor an
 bun run dev      # server with watch-mode reload
 bun test         # tests
 bun run egg      # regenerate the Pelican egg from pelican/build-egg.ts
+bun scripts/make-icons.ts   # redraw the app icons
 ```
 
 ```
@@ -238,6 +265,7 @@ src/          Bun server: HTTP, signaling, login, reverse proxy support, i18n, c
 public/       browser code: sharer (sharer.js, abr.js) and viewer (viewer.js)
 deploy/       supervisor: automatic deploys, webhook, GitHub status
 pelican/      Pelican egg and install script
+scripts/      icon generator
 docs/         diagrams
 ```
 

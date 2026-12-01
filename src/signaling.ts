@@ -141,7 +141,7 @@ export const websocket: WebSocketHandler<WsData> = {
         break;
       }
       case "request-offer":
-        if (broadcaster) send(clients.get(broadcaster), { t: "request-offer", from: id, ip: me.ip });
+        if (broadcaster) send(clients.get(broadcaster), { t: "request-offer", from: id, ip: me.ip, catchup: !!msg.catchup });
         break;
     }
   },

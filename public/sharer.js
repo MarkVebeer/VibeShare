@@ -115,7 +115,7 @@ const sig = new VS.Signal({
       case "request-offer": {
         if (!active) break;
         const l = links.get(m.from);
-        if (l) l.rebuild();
+        if (l) l.rebuild({ catchup: !!m.catchup });
         else links.set(m.from, new Link(m.from, m.ip));
         break;
       }
@@ -255,15 +255,27 @@ class Link {
     }
   }
 
-  rebuild() {
+  /**
+   * A fresh connection. On a catch-up request the viewer swaps to the new stream only once it plays,
+   * so the old connection keeps sending for a few more seconds (make before break).
+   */
+  rebuild({ catchup = false } = {}) {
     const now = performance.now();
     if (now - this.lastRebuild < 2000) {
       clearTimeout(this.rebuildTimer);
-      this.rebuildTimer = setTimeout(() => this.rebuild(), 2000 - (now - this.lastRebuild));
+      this.rebuildTimer = setTimeout(() => this.rebuild({ catchup }), 2000 - (now - this.lastRebuild));
       return;
     }
     this.lastRebuild = now;
-    this.closePc();
+    if (catchup) {
+      const old = this.pc;
+      clearTimeout(this.discTimer);
+      old.onconnectionstatechange = null;
+      setTimeout(() => { try { old.close(); } catch {} }, 8000);
+      this.catchups = (this.catchups || 0) + 1;
+    } else {
+      this.closePc();
+    }
     this.build();
   }
 
@@ -304,7 +316,7 @@ class Link {
     const prof = currentProfile();
     const budget = Number(settings.budget) > 0 ? (Number(settings.budget) * 1e6) / Math.max(1, links.size) : Infinity;
     const bitrate = Math.round(Math.max(300e3, Math.min(capBitrate() * prof.frac * this.rate.vcap, budget)));
-    const fps = Math.min(targetFps(), prof.fpsCap);
+    const fps = Math.min(targetFps(), prof.fpsCap, this.rate.fpsCap);
     const scale = this.rate.resScale;
     const pref = prof.pref;
     const a = this.applied;
@@ -524,7 +536,7 @@ function renderStats() {
       <td>${i.loss != null ? (i.loss * 100).toFixed(1) + "%" : "–"}</td>
       <td>${(l.rate.vcap * 100).toFixed(0)}%</td>
       <td>${i.limit || "–"}</td>
-      <td>${fb ? `${fb.fps} fps, drop ${fb.dropped}, jb ${fb.jb} ms` : "–"}</td>
+      <td class="${fb?.behind ? "warn" : ""}">${fb ? `${fb.fps} fps · lag ${fb.lag ?? "–"} ms · drop ${fb.dropped}` : "–"}${i.fpsCap && i.fpsCap !== Infinity ? ` · cap ${i.fpsCap} fps` : ""}${l.catchups ? ` · ↻${l.catchups}` : ""}</td>
     </tr>`;
   });
   $("#viewers tbody").innerHTML = rows.join("") || `<tr><td colspan="11" class="muted">${t("table.empty")}</td></tr>`;

@@ -24,6 +24,7 @@ const PAGES: Record<string, string> = {
   "/share": "share.html",
   "/clock": "clock.html",
 };
+const PUBLIC_ASSETS = new Set(["/manifest.webmanifest", "/icon-192.png", "/icon-512.png"]);
 const startedAt = Date.now();
 
 // Pages are immutable within a release, so each (page, language) is rendered once.
@@ -45,6 +46,8 @@ const limiter = new LoginLimiter();
 /** Whether a path needs a signed-in session (when login is on). */
 function protectedPath(path: string): boolean {
   if (path === "/login" || path === "/logout" || path === "/health" || path.startsWith("/__deploy/")) return false;
+  // Browsers fetch the manifest without cookies; the app icons aren't sensitive either.
+  if (PUBLIC_ASSETS.has(path)) return false;
   if (auth.scope === "all") return true;
   // scope "share": the share page and the sharer's state; the WebSocket checks the sharer role itself
   return path === "/share" || path === "/status";
@@ -128,7 +131,9 @@ function makeFetch(isTls: boolean, internal = false) {
     if (rel.includes("..") || rel.endsWith(".html")) return new Response("not found", { status: 404 });
     const file = Bun.file(join(PUBLIC, rel));
     if (!(await file.exists())) return new Response("not found", { status: 404 });
-    return new Response(file, { headers: { "Cache-Control": "no-cache" } });
+    const headers: Record<string, string> = { "Cache-Control": "no-cache" };
+    if (rel.endsWith(".webmanifest")) headers["Content-Type"] = "application/manifest+json";
+    return new Response(file, { headers });
   };
 }
 
