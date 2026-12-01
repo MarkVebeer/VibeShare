@@ -1,0 +1,223 @@
+{
+    "_comment": "DO NOT EDIT: FILE GENERATED AUTOMATICALLY BY PANEL",
+    "meta": {
+        "version": "PLCN_v3",
+        "update_url": "https://raw.githubusercontent.com/MarkVebeer/VibeShare/main/pelican/egg-vibeshare.json"
+    },
+    "exported_at": "2026-12-01T12:00:00+00:00",
+    "name": "VibeShare",
+    "author": "github.com/MarkVebeer",
+    "uuid": "5f0c2a8e-7b1d-4c39-9e64-2d8a1b7f3c55",
+    "description": "VibeShare: low latency peer-to-peer screen sharing for classroom displays, running on Bun. The server only does WebRTC signaling; video goes directly between browsers. Pushes to the Git branch are installed, tested and deployed automatically. Put a reverse proxy with HTTPS and WebSocket support in front of the allocation and set PUBLIC_URL to that address.",
+    "icon": null,
+    "tags": [
+        "webrtc",
+        "screen-share",
+        "p2p",
+        "bun"
+    ],
+    "features": [],
+    "docker_images": {
+        "Bun Latest": "ghcr.io/pelican-eggs/yolks:bun_latest"
+    },
+    "file_denylist": [],
+    "startup_commands": {
+        "Default": "bun deploy/supervisor.js"
+    },
+    "config": {
+        "files": "{}",
+        "startup": "{\n    \"done\": \"Server running on port\"\n}",
+        "logs": "{}",
+        "stop": "^C"
+    },
+    "scripts": {
+        "installation": {
+            "script": "#!/bin/bash\n# VibeShare installation script\n# Server files: /mnt/server\n# Csak a kódot tölti le. A deploy/supervisor.js az első indításkor telepíti, teszteli és elindítja\n# a release-t, utána pedig minden push-t magától deployol. Újratelepítés csak a checkout resetjéhez kell.\nset -e\n\napt-get update -qq\napt-get install -y -qq git ca-certificates > /dev/null\n\nREPO=\"${GIT_REPO:-https://github.com/MarkVebeer/VibeShare.git}\"\nBRANCH=\"${GIT_BRANCH:-main}\"\n\nmkdir -p /mnt/server\ncd /mnt/server\ngit config --global --add safe.directory /mnt/server\n\nif [ -d .git ]; then\n    echo \"Updating existing VibeShare checkout from ${REPO} (${BRANCH})\"\n    git remote set-url origin \"${REPO}\"\n    git fetch --unshallow origin \"${BRANCH}\" 2>/dev/null || git fetch origin \"${BRANCH}\"\n    git reset --hard FETCH_HEAD\nelse\n    echo \"Cloning VibeShare from ${REPO} (${BRANCH})\"\n    rm -rf /tmp/vibeshare\n    git clone --branch \"${BRANCH}\" \"${REPO}\" /tmp/vibeshare\n    cp -a /tmp/vibeshare/. /mnt/server/\n    rm -rf /tmp/vibeshare\nfi\n\n# A release-ek a releases/<commit> mappában épülnek, a gyökérben nincs szükség függőségekre.\nrm -rf node_modules\n\ntest -f deploy/supervisor.js\n\necho \"-----------------------------------------\"\necho \"VibeShare installation completed\"\necho \"Press Start: the first start installs and tests the app (a few seconds).\"\necho \"-----------------------------------------\"\n",
+            "container": "oven/bun:1-debian",
+            "entrypoint": "bash"
+        }
+    },
+    "variables": [
+        {
+            "sort": 1,
+            "name": "Public URL",
+            "description": "The HTTPS address of the reverse proxy without a trailing slash, for example https://share.example.com. The share page needs HTTPS; plain HTTP requests to /share are redirected here. Also used for the viewer link and GitHub deploy links.",
+            "env_variable": "PUBLIC_URL",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "nullable",
+                "url"
+            ]
+        },
+        {
+            "sort": 2,
+            "name": "Trust Proxy",
+            "description": "Read the visitor IP and protocol from X-Forwarded-For / X-Forwarded-Proto. auto: only when the connection comes from a private or loopback address (the reverse proxy).",
+            "env_variable": "TRUST_PROXY",
+            "default_value": "auto",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "required",
+                "string",
+                "in:auto,true,false"
+            ]
+        },
+        {
+            "sort": 3,
+            "name": "Extra HTTPS Port",
+            "description": "A second port with a self-signed certificate, only for running without a reverse proxy. Keep 0 behind a reverse proxy.",
+            "env_variable": "HTTPS_PORT",
+            "default_value": "0",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "required",
+                "integer",
+                "min:0",
+                "max:65535"
+            ]
+        },
+        {
+            "sort": 4,
+            "name": "STUN Servers",
+            "description": "Comma separated STUN URLs for NAT traversal when viewers are outside the sharer's network.",
+            "env_variable": "STUN_URLS",
+            "default_value": "stun:stun.l.google.com:19302,stun:stun.cloudflare.com:3478",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "nullable",
+                "string",
+                "max:512"
+            ]
+        },
+        {
+            "sort": 5,
+            "name": "TURN URL",
+            "description": "Optional TURN server (turn:host:3478) for networks where a direct connection is impossible. Only that traffic is relayed.",
+            "env_variable": "TURN_URL",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "nullable",
+                "string",
+                "max:512"
+            ]
+        },
+        {
+            "sort": 6,
+            "name": "TURN Username",
+            "description": "Username for the TURN server.",
+            "env_variable": "TURN_USER",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "nullable",
+                "string",
+                "max:128"
+            ]
+        },
+        {
+            "sort": 7,
+            "name": "TURN Password",
+            "description": "Password for the TURN server.",
+            "env_variable": "TURN_PASS",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "nullable",
+                "string",
+                "max:256"
+            ]
+        },
+        {
+            "sort": 8,
+            "name": "Git Repository",
+            "description": "Repository to install and update from.",
+            "env_variable": "GIT_REPO",
+            "default_value": "https://github.com/MarkVebeer/VibeShare.git",
+            "user_viewable": true,
+            "user_editable": false,
+            "rules": [
+                "required",
+                "string"
+            ]
+        },
+        {
+            "sort": 9,
+            "name": "Git Branch",
+            "description": "Branch to install from and deploy automatically on every push.",
+            "env_variable": "GIT_BRANCH",
+            "default_value": "main",
+            "user_viewable": true,
+            "user_editable": false,
+            "rules": [
+                "required",
+                "string"
+            ]
+        },
+        {
+            "sort": 10,
+            "name": "Automatic Deploys",
+            "description": "Deploy every push to the Git branch. Set to false to stay on the installed commit.",
+            "env_variable": "AUTO_DEPLOY",
+            "default_value": "true",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "required",
+                "string",
+                "in:true,false"
+            ]
+        },
+        {
+            "sort": 11,
+            "name": "Deploy Webhook Secret",
+            "description": "Secret of the GitHub webhook pointing at PUBLIC_URL/__deploy/github, so pushes deploy within seconds. Leave empty to rely on polling only.",
+            "env_variable": "DEPLOY_WEBHOOK_SECRET",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "nullable",
+                "string",
+                "max:256"
+            ]
+        },
+        {
+            "sort": 12,
+            "name": "Deploy Poll Interval",
+            "description": "How often, in seconds, to check the branch for new commits in case a webhook is missed. 0 turns polling off.",
+            "env_variable": "DEPLOY_POLL_SECONDS",
+            "default_value": "120",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "required",
+                "integer",
+                "min:0",
+                "max:86400"
+            ]
+        },
+        {
+            "sort": 13,
+            "name": "GitHub Status Token",
+            "description": "Fine-grained GitHub token for this repository only, with Commit statuses and Deployments set to Read and write. Shows deploy status next to each commit. Leave empty to turn this off.",
+            "env_variable": "GITHUB_STATUS_TOKEN",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "nullable",
+                "string",
+                "max:255"
+            ]
+        }
+    ]
+}

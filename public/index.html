@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VibeShare</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+  video { position: fixed; inset: 0; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; background: #000; opacity: 0; }
+  video.front { opacity: 1; z-index: 1; }
+  #wait {
+    position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 2; display: none;
+    align-items: center; justify-content: center; flex-direction: column;
+    background: #000; color: #6b7380; font: 2.2vw/1.4 system-ui, "Segoe UI", Roboto, sans-serif; text-align: center;
+  }
+  #wait.on { display: flex; }
+  #wait b { color: #e8ebf0; font-weight: 600; font-size: 3vw; letter-spacing: -.01em; }
+  #wait .pulse { width: 1.2vw; height: 1.2vw; border-radius: 50%; background: #4fd18b; margin-bottom: 2vw; animation: p 1.6s ease-in-out infinite; }
+  @keyframes p { 50% { opacity: .25; } }
+  #wait small { margin-top: 1.2vw; font-size: 1.4vw; }
+  #sound {
+    position: fixed; right: 2vw; bottom: 2vw; z-index: 3; font: 1.3vw system-ui, sans-serif;
+    background: rgba(20,22,26,.85); color: #fff; border: 1px solid #333; border-radius: 999px; padding: .7vw 1.4vw; cursor: pointer;
+  }
+  #dbg { position: fixed; left: 0; top: 0; z-index: 4; background: rgba(0,0,0,.7); color: #9f9; font: 12px monospace; padding: 4px 8px; }
+</style>
+</head>
+<body>
+<video id="va" class="front" autoplay muted playsinline></video>
+<video id="vb" autoplay muted playsinline></video>
+<div id="wait" class="on">
+  <div class="pulse"></div>
+  <b>Várakozás megosztásra…</b>
+  <small>Megosztás indítása: <span id="share-url"></span></small>
+</div>
+<button id="sound" hidden>🔊 Hang bekapcsolása (OK)</button>
+<div id="dbg" hidden></div>
+<script src="/common.js"></script>
+<script src="/viewer.js"></script>
+</body>
+</html>

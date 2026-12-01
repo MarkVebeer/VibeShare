@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VibeShare – Megosztás</title>
+<style>
+  :root {
+    --bg: #0d0f12; --panel: #161a20; --line: #262c35; --text: #e8ebf0; --muted: #8a93a1;
+    --accent: #4fd18b; --warn: #f2b84b; --hot: #ff6b5b;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 24px 60px; }
+  header { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 22px; }
+  h1 { font-size: 20px; margin: 0; letter-spacing: -.01em; }
+  h1 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); margin-right: 8px; vertical-align: 1px; }
+  body.live h1 .dot { background: var(--hot); box-shadow: 0 0 0 0 var(--hot); animation: pulse 1.6s infinite; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 #ff6b5b88; } 70% { box-shadow: 0 0 0 10px #ff6b5b00; } 100% { box-shadow: 0 0 0 0 #ff6b5b00; } }
+  .spacer { flex: 1; }
+  .chip { display: inline-block; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .chip.ok { color: var(--accent); border-color: #2e5a43; }
+  .chip.warn { color: var(--warn); border-color: #5a4a2a; }
+  .chip.hot { color: var(--hot); border-color: #5a2f2a; }
+  .grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 18px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  .panel h2 { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: 0 0 14px; }
+  video#preview { width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 8px; display: block; object-fit: contain; }
+  .actions { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+  button { font: inherit; cursor: pointer; border-radius: 9px; border: 1px solid var(--line); background: #1e232b; color: var(--text); padding: 10px 16px; }
+  button:hover { background: #252b35; }
+  button.primary { background: var(--accent); color: #06210f; border-color: transparent; font-weight: 600; padding: 12px 22px; font-size: 15px; }
+  button.primary:hover { filter: brightness(1.07); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .status { margin-top: 12px; color: var(--muted); min-height: 1.4em; }
+  .status.ok { color: var(--accent); } .status.warn { color: var(--warn); }
+  #live-info { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
+  .form { display: grid; grid-template-columns: auto 1fr; gap: 10px 14px; align-items: center; }
+  label { color: var(--muted); }
+  select { font: inherit; width: 100%; background: #0f1216; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 14px; }
+  .link { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
+  .link a { color: var(--text); font: 15px ui-monospace, Consolas, monospace; background: #0f1216; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; text-decoration: none; flex: 1; overflow: hidden; text-overflow: ellipsis; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; }
+  td.ok { color: var(--accent); } td.warn { color: var(--warn); } .muted { color: var(--muted); }
+  .tablewrap { overflow-x: auto; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1><span class="dot"></span>VibeShare</h1>
+    <span id="ws" class="chip">szerver…</span>
+    <span class="spacer"></span>
+    <a class="chip" href="/clock" target="_blank">latency teszt óra</a>
+  </header>
+
+  <div class="grid">
+    <section class="panel">
+      <h2>Megosztás</h2>
+      <video id="preview" autoplay muted playsinline></video>
+      <div class="actions">
+        <button id="start" class="primary">Megosztás indítása</button>
+        <button id="stop" hidden>Leállítás</button>
+      </div>
+      <div id="status" class="status"></div>
+      <div id="live-info"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Nézői link (ezt mentsd el a TV-n)</h2>
+      <div class="link"><a id="viewer-url" target="_blank"></a><button id="copy">Másolás</button></div>
+      <p class="hint">Ha valaki más elindít egy megosztást, az azonnal átveszi a képet minden kijelzőn.</p>
+
+      <h2 style="margin-top:22px">Minőség</h2>
+      <div class="form">
+        <label for="res">Felbontás</label><select id="res"></select>
+        <label for="fps">Képkocka</label><select id="fps"></select>
+        <label for="maxBitrate">Max bitrate</label><select id="maxBitrate"></select>
+        <label for="budget">Feltöltési limit</label><select id="budget"></select>
+        <label for="content">Tartalom</label><select id="content"></select>
+        <label for="codec">Codec</label><select id="codec"></select>
+        <label for="audio">Rendszerhang</label><div><input type="checkbox" id="audio"></div>
+      </div>
+      <p class="hint">A max bitrate csak plafon: a tényleges bitrate a tartalom mozgása és minden néző hálózata szerint külön-külön skálázódik.</p>
+    </section>
+  </div>
+
+  <section class="panel" style="margin-top:18px">
+    <h2>Nézők</h2>
+    <div class="tablewrap">
+      <table id="viewers">
+        <thead><tr><th>ID</th><th>Állapot</th><th>Út</th><th>Bitrate / cél</th><th>Felbontás</th><th>FPS</th><th>RTT</th><th>Veszteség</th><th>Háló-szorzó</th><th>Limit</th><th>Néző oldal</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<script src="/common.js"></script>
+<script type="module" src="/sharer.js"></script>
+</body>
+</html>

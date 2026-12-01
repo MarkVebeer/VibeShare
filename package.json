@@ -1,0 +1,19 @@
+{
+  "name": "vibeshare",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun src/server.ts",
+    "dev": "bun --watch src/server.ts",
+    "supervisor": "bun deploy/supervisor.js",
+    "test": "bun test",
+    "egg": "bun pelican/build-egg.ts"
+  },
+  "dependencies": {
+    "selfsigned": "^5.5.0"
+  },
+  "engines": {
+    "bun": ">=1.3"
+  }
+}

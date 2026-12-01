@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<title>VibeShare – latency óra</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #fff; display: flex; align-items: center; justify-content: center; flex-direction: column; font-family: ui-monospace, Consolas, monospace; }
+  #t { font-size: 14vw; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  p { color: #777; font: 1.4vw system-ui, sans-serif; max-width: 70vw; text-align: center; }
+</style>
+</head>
+<body>
+<div id="t">0.000</div>
+<p>Oszd meg ezt az ablakot, és fotózd le egyszerre ezt a képernyőt és a TV-t. A két szám különbsége a teljes késleltetés.</p>
+<script>
+  const el = document.getElementById("t");
+  const f = () => { el.textContent = (performance.now() / 1000 % 1000).toFixed(3); requestAnimationFrame(f); };
+  f();
+</script>
+</body>
+</html>
