@@ -75,6 +75,15 @@ const en = {
   "content.text": "text (manual)",
   "content.video": "video (manual)",
 
+  // login
+  "login.title": "VibeShare – Sign in",
+  "login.username": "Username",
+  "login.password": "Password",
+  "login.submit": "Sign in",
+  "login.error": "Wrong username or password.",
+  "login.locked": "Too many attempts. Try again in a few minutes.",
+  "share.logout": "Log out",
+
   // latency clock
   "clock.title": "VibeShare – latency clock",
   "clock.hint": "Share this window and take one photo of this screen and the TV together. The difference between the two numbers is the end-to-end latency.",
@@ -146,6 +155,14 @@ const hu: Record<Key, string> = {
   "content.high": "mozgás",
   "content.text": "szöveg (kézi)",
   "content.video": "videó (kézi)",
+
+  "login.title": "VibeShare – Bejelentkezés",
+  "login.username": "Felhasználónév",
+  "login.password": "Jelszó",
+  "login.submit": "Belépés",
+  "login.error": "Hibás felhasználónév vagy jelszó.",
+  "login.locked": "Túl sok próbálkozás. Próbáld újra pár perc múlva.",
+  "share.logout": "Kijelentkezés",
 
   "clock.title": "VibeShare – latency óra",
   "clock.hint": "Oszd meg ezt az ablakot, és fotózd le egyszerre ezt a képernyőt és a TV-t. A két szám különbsége a teljes késleltetés.",

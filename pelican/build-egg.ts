@@ -29,6 +29,10 @@ const egg = {
   variables: [
     v(1, "Public URL", "PUBLIC_URL", "", "The HTTPS address of the reverse proxy without a trailing slash, for example https://share.example.com. The share page needs HTTPS; plain HTTP requests to /share are redirected here. Also used for the viewer link and GitHub deploy links.", ["nullable", "url"]),
     v(0, "Language", "LANGUAGE", "en", "Language of the viewer and share pages: en (English) or hu (Hungarian). A single page can still be opened in the other language with ?lang=en or ?lang=hu.", ["required", "string", "in:en,hu"]),
+    v(0, "Login Username", "AUTH_USERNAME", "", "Username for the login page. Leave empty to ask for the password only.", ["nullable", "string", "max:64"]),
+    v(0, "Login Password", "AUTH_PASSWORD", "", "Password for the login page. Leave empty to turn the login off. Changing it signs everyone out.", ["nullable", "string", "max:128"]),
+    v(0, "Login Required For", "AUTH_SCOPE", "all", "all: every page needs a login (each TV signs in once and stays signed in). share: only the share page; the viewer link stays open.", ["required", "string", "in:all,share"]),
+    v(0, "Login Session Days", "AUTH_SESSION_DAYS", "365", "How many days a sign-in is remembered on a device.", ["required", "integer", "min:1", "max:3650"]),
     v(2, "Trust Proxy", "TRUST_PROXY", "auto", "Read the visitor IP and protocol from X-Forwarded-For / X-Forwarded-Proto. auto: only when the connection comes from a private or loopback address (the reverse proxy).", ["required", "string", "in:auto,true,false"]),
     v(3, "Extra HTTPS Port", "HTTPS_PORT", "0", "A second port with a self-signed certificate, only for running without a reverse proxy. Keep 0 behind a reverse proxy.", ["required", "integer", "min:0", "max:65535"]),
     v(4, "STUN Servers", "STUN_URLS", "stun:stun.l.google.com:19302,stun:stun.cloudflare.com:3478", "Comma separated STUN URLs for NAT traversal when viewers are outside the sharer's network.", ["nullable", "string", "max:512"]),

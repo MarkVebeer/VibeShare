@@ -67,6 +67,63 @@
         },
         {
             "sort": 3,
+            "name": "Login Username",
+            "description": "Username for the login page. Leave empty to ask for the password only.",
+            "env_variable": "AUTH_USERNAME",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "nullable",
+                "string",
+                "max:64"
+            ]
+        },
+        {
+            "sort": 4,
+            "name": "Login Password",
+            "description": "Password for the login page. Leave empty to turn the login off. Changing it signs everyone out.",
+            "env_variable": "AUTH_PASSWORD",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "nullable",
+                "string",
+                "max:128"
+            ]
+        },
+        {
+            "sort": 5,
+            "name": "Login Required For",
+            "description": "all: every page needs a login (each TV signs in once and stays signed in). share: only the share page; the viewer link stays open.",
+            "env_variable": "AUTH_SCOPE",
+            "default_value": "all",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "required",
+                "string",
+                "in:all,share"
+            ]
+        },
+        {
+            "sort": 6,
+            "name": "Login Session Days",
+            "description": "How many days a sign-in is remembered on a device.",
+            "env_variable": "AUTH_SESSION_DAYS",
+            "default_value": "365",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "required",
+                "integer",
+                "min:1",
+                "max:3650"
+            ]
+        },
+        {
+            "sort": 7,
             "name": "Trust Proxy",
             "description": "Read the visitor IP and protocol from X-Forwarded-For / X-Forwarded-Proto. auto: only when the connection comes from a private or loopback address (the reverse proxy).",
             "env_variable": "TRUST_PROXY",
@@ -80,7 +137,7 @@
             ]
         },
         {
-            "sort": 4,
+            "sort": 8,
             "name": "Extra HTTPS Port",
             "description": "A second port with a self-signed certificate, only for running without a reverse proxy. Keep 0 behind a reverse proxy.",
             "env_variable": "HTTPS_PORT",
@@ -95,7 +152,7 @@
             ]
         },
         {
-            "sort": 5,
+            "sort": 9,
             "name": "STUN Servers",
             "description": "Comma separated STUN URLs for NAT traversal when viewers are outside the sharer's network.",
             "env_variable": "STUN_URLS",
@@ -109,7 +166,7 @@
             ]
         },
         {
-            "sort": 6,
+            "sort": 10,
             "name": "TURN URL",
             "description": "Optional TURN server (turn:host:3478) for networks where a direct connection is impossible. Only that traffic is relayed.",
             "env_variable": "TURN_URL",
@@ -123,7 +180,7 @@
             ]
         },
         {
-            "sort": 7,
+            "sort": 11,
             "name": "TURN Username",
             "description": "Username for the TURN server.",
             "env_variable": "TURN_USER",
@@ -137,7 +194,7 @@
             ]
         },
         {
-            "sort": 8,
+            "sort": 12,
             "name": "TURN Password",
             "description": "Password for the TURN server.",
             "env_variable": "TURN_PASS",
@@ -151,7 +208,7 @@
             ]
         },
         {
-            "sort": 9,
+            "sort": 13,
             "name": "Git Repository",
             "description": "Repository to install and update from.",
             "env_variable": "GIT_REPO",
@@ -164,7 +221,7 @@
             ]
         },
         {
-            "sort": 10,
+            "sort": 14,
             "name": "Git Branch",
             "description": "Branch to install from and deploy automatically on every push.",
             "env_variable": "GIT_BRANCH",
@@ -177,7 +234,7 @@
             ]
         },
         {
-            "sort": 11,
+            "sort": 15,
             "name": "Automatic Deploys",
             "description": "Deploy every push to the Git branch. Set to false to stay on the installed commit.",
             "env_variable": "AUTO_DEPLOY",
@@ -191,7 +248,7 @@
             ]
         },
         {
-            "sort": 12,
+            "sort": 16,
             "name": "Deploy Webhook Secret",
             "description": "Secret of the GitHub webhook pointing at PUBLIC_URL/__deploy/github, so pushes deploy within seconds. Leave empty to rely on polling only.",
             "env_variable": "DEPLOY_WEBHOOK_SECRET",
@@ -205,7 +262,7 @@
             ]
         },
         {
-            "sort": 13,
+            "sort": 17,
             "name": "Deploy Poll Interval",
             "description": "How often, in seconds, to check the branch for new commits in case a webhook is missed. 0 turns polling off.",
             "env_variable": "DEPLOY_POLL_SECONDS",
@@ -220,7 +277,7 @@
             ]
         },
         {
-            "sort": 14,
+            "sort": 18,
             "name": "GitHub Status Token",
             "description": "Fine-grained GitHub token for this repository only, with Commit statuses and Deployments set to Read and write. Shows deploy status next to each commit. Leave empty to turn this off.",
             "env_variable": "GITHUB_STATUS_TOKEN",

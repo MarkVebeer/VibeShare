@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{login.title}}</title>
+<style>
+  :root { --bg: #0d0f12; --panel: #161a20; --line: #262c35; --text: #e8ebf0; --muted: #8a93a1; --accent: #4fd18b; --warn: #f2b84b; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; align-items: center; justify-content: center; background: var(--bg); color: var(--text);
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 24px; }
+  form { width: 100%; max-width: 380px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 28px; }
+  h1 { font-size: 20px; margin: 0 0 22px; letter-spacing: -.01em; display: flex; align-items: center; gap: 10px; }
+  h1 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+  label { display: block; color: var(--muted); font-size: 13px; margin: 0 0 6px; }
+  input { width: 100%; font: inherit; font-size: 18px; color: var(--text); background: #0f1216; border: 1px solid var(--line);
+    border-radius: 9px; padding: 11px 12px; margin: 0 0 16px; outline: none; }
+  input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px #4fd18b33; }
+  button { width: 100%; font: inherit; font-weight: 600; font-size: 17px; cursor: pointer; border: 0; border-radius: 9px;
+    padding: 13px; margin-top: 6px; background: var(--accent); color: #06210f; }
+  button:hover, button:focus { filter: brightness(1.07); outline: none; box-shadow: 0 0 0 3px #4fd18b55; }
+  .error { display: none; color: var(--warn); background: #2a2214; border: 1px solid #5a4a2a; border-radius: 9px; padding: 10px 12px; margin: 0 0 16px; font-size: 14px; }
+  .error.on { display: block; }
+</style>
+</head>
+<body>
+<form method="post" action="/login" autocomplete="on">
+  <h1><span class="dot"></span>VibeShare</h1>
+  <div class="error" id="error" role="alert"></div>
+  <label for="username">{{login.username}}</label>
+  <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" autofocus>
+  <label for="password">{{login.password}}</label>
+  <input id="password" name="password" type="password" autocomplete="current-password">
+  <input type="hidden" name="next" id="next" value="/">
+  <button type="submit">{{login.submit}}</button>
+</form>
+<script>
+  (function () {
+    var q = location.search;
+    var get = function (k) { var m = q.match(new RegExp("[?&]" + k + "=([^&]*)")); return m ? decodeURIComponent(m[1]) : ""; };
+    var next = get("next");
+    if (next) document.getElementById("next").value = next;
+    var err = get("error");
+    if (err) {
+      var box = document.getElementById("error");
+      box.textContent = err === "locked" ? window.VS_I18N["login.locked"] : window.VS_I18N["login.error"];
+      box.className = "error on";
+    }
+  })();
+</script>
+</body>
+</html>

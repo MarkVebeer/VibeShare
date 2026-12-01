@@ -7,7 +7,8 @@ import { config } from "./config";
  * A new sharer's claim takes over the feed immediately.
  */
 
-export type WsData = { id: string | null; ip: string };
+/** signedIn: the upgrade request carried a valid session (always true when login is off). */
+export type WsData = { id: string | null; ip: string; signedIn: boolean };
 type Role = "viewer" | "sharer";
 type Client = {
   id: string;
@@ -63,6 +64,8 @@ function onHello(ws: ServerWebSocket<WsData>, msg: any) {
   const id = String(msg.id || "").slice(0, 64);
   const role: Role = msg.role === "sharer" ? "sharer" : "viewer";
   if (!id) return ws.close(1008, "no id");
+  // Only a signed-in client may share (matters when login protects the share page only).
+  if (role === "sharer" && !ws.data.signedIn) return ws.close(4401, "login required");
 
   let c = clients.get(id);
   if (c) {

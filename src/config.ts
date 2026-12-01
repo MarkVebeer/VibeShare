@@ -1,4 +1,5 @@
 // Every setting can be overridden from the environment (on Pelican: the Startup tab).
+import type { AuthSettings } from "./auth";
 import { isLang, type Lang } from "./i18n";
 
 const env = process.env;
@@ -21,6 +22,16 @@ export const config = {
   publicUrl: (env.PUBLIC_URL || "").trim().replace(/\/+$/, ""),
   /** UI language: en or hu. Pages also accept ?lang=xx. */
   language: (isLang(lang) ? lang : "en") as Lang,
+  /**
+   * Optional login. On when AUTH_PASSWORD is set. AUTH_SCOPE "all" protects every page (TVs sign in
+   * once), "share" only the share page. Sessions last AUTH_SESSION_DAYS.
+   */
+  auth: {
+    username: (env.AUTH_USERNAME || "").trim(),
+    password: env.AUTH_PASSWORD || "",
+    scope: env.AUTH_SCOPE === "share" ? "share" : "all",
+    sessionDays: Math.max(1, num(env.AUTH_SESSION_DAYS, 365)),
+  } satisfies AuthSettings as AuthSettings,
   /**
    * Accept X-Forwarded-For / X-Forwarded-Proto. "auto": only when the direct peer is a loopback or
    * private address (a typical reverse proxy). "true" / "false" force it.

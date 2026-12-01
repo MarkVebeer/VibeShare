@@ -2,6 +2,18 @@ import { join, normalize } from "node:path";
 import type { Server } from "bun";
 import { config } from "./config";
 import { ensureCerts, lanIPv4s } from "./certs";
+import {
+  authEnabled,
+  checkCredentials,
+  clearCookie,
+  COOKIE,
+  createSession,
+  LoginLimiter,
+  readCookie,
+  safeNext,
+  sessionCookie,
+  verifySession,
+} from "./auth";
 import { clientIp, isLocalHost, isSecureRequest } from "./http";
 import { isLang, renderPage, type Lang } from "./i18n";
 import { websocket, status, type WsData } from "./signaling";
@@ -26,26 +38,82 @@ async function page(file: string, lang: Lang): Promise<Response> {
   return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" } });
 }
 
-function makeFetch(isTls: boolean) {
+const auth = config.auth;
+const loginOn = authEnabled(auth);
+const limiter = new LoginLimiter();
+
+/** Whether a path needs a signed-in session (when login is on). */
+function protectedPath(path: string): boolean {
+  if (path === "/login" || path === "/logout" || path === "/health" || path.startsWith("/__deploy/")) return false;
+  if (auth.scope === "all") return true;
+  // scope "share": the share page and the sharer's state; the WebSocket checks the sharer role itself
+  return path === "/share" || path === "/status";
+}
+
+const redirect = (location: string, headers: Record<string, string> = {}) =>
+  new Response(null, { status: 303, headers: { Location: location, ...headers } });
+
+async function handleLogin(req: Request, ip: string, secure: boolean, lang: Lang): Promise<Response> {
+  if (!loginOn) return redirect("/");
+  if (req.method !== "POST") return page("login.html", lang);
+  const form = await req.formData().catch(() => null);
+  const next = safeNext(String(form?.get("next") ?? "/"));
+  const back = (error: string) => redirect(`/login?error=${error}&next=${encodeURIComponent(next)}${lang !== config.language ? `&lang=${lang}` : ""}`);
+  if (limiter.locked(ip)) return back("locked");
+  const ok = checkCredentials(auth, String(form?.get("username") ?? ""), String(form?.get("password") ?? ""));
+  if (!ok) {
+    limiter.fail(ip);
+    console.log(`[auth] failed login from ${ip}`);
+    return back(limiter.locked(ip) ? "locked" : "1");
+  }
+  limiter.succeed(ip);
+  return redirect(next, { "Set-Cookie": sessionCookie(auth, createSession(auth), secure) });
+}
+
+function makeFetch(isTls: boolean, internal = false) {
   return async (req: Request, server: Server<WsData>) => {
     const url = new URL(req.url);
     const path = url.pathname;
     const peer = server.requestIP(req)?.address || "";
+    const ip = clientIp(req.headers, peer, config.trustProxy);
+    const secure = isSecureRequest(req.headers, isTls, peer, config.trustProxy);
     const q = url.searchParams.get("lang");
     const lang: Lang = isLang(q) ? q : config.language;
+    // The supervisor's internal health port never needs a session.
+    const signedIn = !loginOn || internal || verifySession(auth, readCookie(req.headers.get("cookie"), COOKIE));
+
+    // Screen capture needs a secure context: send plain HTTP to HTTPS (PUBLIC_URL behind a proxy).
+    if (path === "/share" && !isLocalHost(url.hostname) && !secure) {
+      const keep = isLang(q) ? `?lang=${q}` : "";
+      if (config.publicUrl.startsWith("https://")) return Response.redirect(`${config.publicUrl}/share${keep}`, 302);
+      if (config.httpsPort) return Response.redirect(`https://${url.hostname}:${config.httpsPort}/share${keep}`, 302);
+    }
+
+    if (path === "/login") return handleLogin(req, ip, secure, lang);
+    if (path === "/logout") return redirect(auth.scope === "all" ? "/login" : "/", { "Set-Cookie": clearCookie(secure) });
+
+    if (loginOn && !signedIn && protectedPath(path)) {
+      if (PAGES[path]) return redirect(`/login?next=${encodeURIComponent(path + url.search)}`);
+      return new Response("login required", { status: 401 });
+    }
 
     if (path === "/ws") {
-      const ip = clientIp(req.headers, peer, config.trustProxy);
-      if (server.upgrade(req, { data: { id: null, ip } })) return;
+      if (server.upgrade(req, { data: { id: null, ip, signedIn } })) return;
       return new Response("websocket expected", { status: 400 });
     }
     if (path === "/config") {
       return Response.json(
-        { iceServers: config.iceServers, httpPort: config.httpPort, httpsPort: config.httpsPort, publicUrl: config.publicUrl, lang },
+        { iceServers: config.iceServers, httpPort: config.httpPort, httpsPort: config.httpsPort, publicUrl: config.publicUrl, lang, login: loginOn },
         { headers: { "Cache-Control": "no-store" } },
       );
     }
-    if (path === "/health" || path === "/status") {
+    if (path === "/health") {
+      return Response.json(
+        { ok: true, uptime: Math.round((Date.now() - startedAt) / 1000), build: config.buildSha || null },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    if (path === "/status") {
       return Response.json(
         { ok: true, uptime: Math.round((Date.now() - startedAt) / 1000), build: config.buildSha || null, ...status() },
         { headers: { "Cache-Control": "no-store" } },
@@ -53,13 +121,6 @@ function makeFetch(isTls: boolean) {
     }
     // Deploy webhook and status live in the supervisor; forward to its internal port.
     if (path.startsWith("/__deploy/")) return forwardToSupervisor(req, url);
-
-    // Screen capture needs a secure context: send plain HTTP to HTTPS (PUBLIC_URL behind a proxy).
-    if (path === "/share" && !isLocalHost(url.hostname) && !isSecureRequest(req.headers, isTls, peer, config.trustProxy)) {
-      const keep = isLang(q) ? `?lang=${q}` : "";
-      if (config.publicUrl.startsWith("https://")) return Response.redirect(`${config.publicUrl}/share${keep}`, 302);
-      if (config.httpsPort) return Response.redirect(`https://${url.hostname}:${config.httpsPort}/share${keep}`, 302);
-    }
 
     if (PAGES[path]) return page(PAGES[path], lang);
 
@@ -129,7 +190,7 @@ async function listenPublic() {
 }
 
 function printUrls() {
-  console.log(`\n  VibeShare is running (port ${config.httpPort}, language ${config.language})\n`);
+  console.log(`\n  VibeShare is running (port ${config.httpPort}, language ${config.language}, login ${loginOn ? `on (${auth.scope === "all" ? "every page" : "share page only"})` : "off"})\n`);
   if (config.publicUrl) {
     console.log(`  Watch (TV):  ${config.publicUrl}/`);
     console.log(`  Share:       ${config.publicUrl}/share\n`);
@@ -159,7 +220,7 @@ process.on("SIGTERM", () => shutdown("SIGTERM"));
 if (config.supervised) {
   // Internal health port for the supervisor; the public port opens only when the switch comes.
   if (config.internalPort) {
-    await serveWithRetry({ port: config.internalPort, hostname: "127.0.0.1", fetch: makeFetch(false), websocket }, "internal");
+    await serveWithRetry({ port: config.internalPort, hostname: "127.0.0.1", fetch: makeFetch(false, true), websocket }, "internal");
   }
   process.on("message", (m: any) => {
     if (m?.type === "listen") listenPublic();

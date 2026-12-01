@@ -28,6 +28,7 @@ Open `/share` on the teacher's computer and share the screen with one click. Eve
 - 🚀 **Pelican egg and automatic deploys.** Each push is tested, then deployed. If anything fails, the previous version stays live.
 - 🔒 **Works behind a reverse proxy** (Caddy, nginx, Nginx Proxy Manager) with HTTPS and WebSocket.
 - 🌐 **English and Hungarian UI**, chosen in Pelican (`LANGUAGE`) or per page with `?lang=`.
+- 🔑 **Optional login** with a username and password set in Pelican. Each TV signs in once and stays signed in.
 
 ## How it works
 
@@ -65,9 +66,22 @@ The repository ships a ready-made egg: [`pelican/egg-vibeshare.json`](pelican/eg
    https://raw.githubusercontent.com/MarkVebeer/VibeShare/main/pelican/egg-vibeshare.json
    ```
 2. Create a server with this egg. **One allocation is enough**; the port comes from `SERVER_PORT`. 256 MB of RAM is plenty.
-3. On the **Startup** tab fill in **Public URL** (for example `https://share.example.com`) and pick a **Language** (`en` or `hu`). Keep **Extra HTTPS Port** at `0`.
+3. On the **Startup** tab fill in **Public URL** (for example `https://share.example.com`) and pick a **Language** (`en` or `hu`). To require a login, set **Login Username** and **Login Password** (see [Login](#login)). Keep **Extra HTTPS Port** at `0`.
 4. Press **Install**, then **Start**. The first start installs and tests the app, which takes a few seconds. The `Server running on port` line means it is ready.
 5. Put a [reverse proxy](#reverse-proxy) in front of it.
+
+## Login
+
+Set a password (`AUTH_PASSWORD`, on Pelican **Login Password**) and the site asks for it. Without a password there is no login.
+
+- **Username:** `AUTH_USERNAME`. Leave it empty to ask for the password only.
+- **What is protected:** `AUTH_SCOPE=all` (default) protects every page, the viewer link too. `share` protects only the share page; the viewer link stays open, but only a signed-in browser can start sharing.
+- **Stays signed in:** a sign-in is remembered for `AUTH_SESSION_DAYS` (365 by default), across server restarts and deploys. A TV signs in once with the remote, and after that the saved link keeps working.
+- **Signing everyone out:** change the password. Every existing sign-in stops working.
+- **Brute force:** after 5 wrong attempts in 10 minutes an address is locked out for 10 minutes.
+- **Log out:** the share page has a **Log out** link, or open `/logout`.
+
+Sign in over HTTPS (behind the reverse proxy), so the password doesn't travel in plain text. The supervisor's health check and the GitHub webhook (`/__deploy/github`, which has its own signature) never need a sign-in.
 
 ## Reverse proxy
 
@@ -180,6 +194,10 @@ On Pelican these are on the **Startup** tab; elsewhere use environment variables
 | `SERVER_PORT` / `PORT` | `8080` | public HTTP port |
 | `PUBLIC_URL` | – | the reverse proxy's HTTPS address |
 | `LANGUAGE` | `en` | UI language: `en` or `hu` (a page can still use `?lang=`) |
+| `AUTH_USERNAME` | – | login username (empty: password only) |
+| `AUTH_PASSWORD` | – | login password; empty turns the login off |
+| `AUTH_SCOPE` | `all` | `all`: every page needs a login, `share`: only the share page |
+| `AUTH_SESSION_DAYS` | `365` | how long a sign-in is remembered |
 | `TRUST_PROXY` | `auto` | accept `X-Forwarded-*` (`auto` / `true` / `false`) |
 | `HTTPS_PORT` | `8443` | own HTTPS port for running on a LAN without a proxy, `0` = off (`0` on Pelican) |
 | `TLS_CERT`, `TLS_KEY` | – | own certificate for the HTTPS port (otherwise self-signed into `certs/`) |
@@ -202,6 +220,8 @@ On Pelican these are on the **Startup** tab; elsewhere use environment variables
 | The picture stutters or is blurry | Check the **Limit** column on the share page. `cpu` means the sharing computer is too weak, so lower the resolution or frame rate. `bandwidth` means the network is tight. |
 | A push wasn't deployed | The `[deploy]` lines in the console name the failed step; the previous release keeps running. |
 | Exact numbers on the TV | Add `?debug` to the viewer link. |
+| "Too many attempts" on the login page | Wait 10 minutes, or restart the server to clear the lockout. |
+| A TV suddenly shows the login page | The password was changed or the sign-in expired (`AUTH_SESSION_DAYS`). Sign in once more. |
 
 To measure latency, share the `/clock` page and take one photo of the monitor and the TV together. The difference between the two numbers is the end-to-end latency.
 
@@ -214,7 +234,7 @@ bun run egg      # regenerate the Pelican egg from pelican/build-egg.ts
 ```
 
 ```
-src/          Bun server: HTTP, signaling, reverse proxy support, i18n, certificates
+src/          Bun server: HTTP, signaling, login, reverse proxy support, i18n, certificates
 public/       browser code: sharer (sharer.js, abr.js) and viewer (viewer.js)
 deploy/       supervisor: automatic deploys, webhook, GitHub status
 pelican/      Pelican egg and install script

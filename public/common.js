@@ -19,12 +19,21 @@
     return Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
   };
 
+  /** Sends the browser to the login page and back here afterwards. */
+  VS.toLogin = function () {
+    location.href = "/login?next=" + encodeURIComponent(location.pathname + location.search);
+  };
+
   var cfgCache = null;
   VS.getConfig = async function () {
     if (cfgCache) return cfgCache;
     for (;;) {
       try {
         var r = await fetch("/config", { cache: "no-store" });
+        if (r.status === 401) {
+          VS.toLogin();
+          return new Promise(function () {}); // the page is leaving
+        }
         cfgCache = await r.json();
         return cfgCache;
       } catch (e) {
@@ -59,6 +68,7 @@
     this.ws = null;
     this.backoff = 100;
     this.lastRx = 0;
+    this.failures = 0; // connection attempts in a row that never opened
     var self = this;
     this.connect();
     VS.ticker(1000, function () { self.tick(); });
@@ -75,6 +85,7 @@
     this.ws = ws;
     ws.onopen = function () {
       self.backoff = 100;
+      self.failures = 0;
       self.lastRx = performance.now();
       var hello = Object.assign({ t: "hello", id: self.id, role: self.role }, self.getHello());
       ws.send(JSON.stringify(hello));
@@ -86,7 +97,8 @@
       try { msg = JSON.parse(e.data); } catch (err) { return; }
       if (msg.t !== "pong") self.onMessage(msg);
     };
-    ws.onclose = function () {
+    ws.onclose = function (e) {
+      if (e && e.code === 4401) return VS.toLogin(); // the session is gone
       if (self.ws !== ws) return;
       self.ws = null;
       self.onState(false);
@@ -96,6 +108,10 @@
   };
   Signal.prototype.retry = function () {
     var self = this;
+    // A rejected upgrade (expired session) looks like any other failure; ask /config now and then.
+    if (++this.failures % 5 === 0) {
+      fetch("/config", { cache: "no-store" }).then(function (r) { if (r.status === 401) VS.toLogin(); }, function () {});
+    }
     setTimeout(function () { self.connect(); }, this.backoff);
     this.backoff = Math.min(this.backoff * 2, 2000);
   };

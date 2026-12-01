@@ -568,6 +568,8 @@ $("#stop").addEventListener("click", () => {
 });
 
 // Behind a reverse proxy: PUBLIC_URL; on our own HTTPS port: the plain HTTP port (no cert warning on TVs).
+if (cfg.login) $("#logout").hidden = false;
+
 const viewerUrl = cfg.publicUrl
   ? `${cfg.publicUrl}/`
   : location.protocol === "https:" && cfg.httpsPort && String(cfg.httpsPort) === location.port
