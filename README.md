@@ -8,7 +8,8 @@ Kis késleltetés, P2P videó, magától javuló kijelzők.
 [![Bun](https://img.shields.io/badge/runtime-Bun-f9f1e1?logo=bun&logoColor=black)](https://bun.sh)
 [![WebRTC](https://img.shields.io/badge/video-WebRTC%20P2P-1a7f53)](#hogyan-működik)
 [![Pelican](https://img.shields.io/badge/deploy-Pelican%20egg-3b82f6)](#pelican-panel)
-[![Dependencies](https://img.shields.io/badge/runtime%20deps-1-informational)](package.json)
+[![Test](https://github.com/MarkVebeer/VibeShare/actions/workflows/test.yml/badge.svg)](https://github.com/MarkVebeer/VibeShare/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 </div>
 
@@ -215,3 +216,9 @@ deploy/       supervisor: automatikus deploy, webhook, GitHub státusz
 pelican/      Pelican egg és telepítő szkript
 docs/         ábrák
 ```
+
+A GitHub Actions minden pushnál és pull requestnél lefuttatja a teszteket, és ellenőrzi, hogy az egg naprakész-e a `pelican/build-egg.ts`-hez képest.
+
+## Licenc
+
+[MIT](LICENSE)

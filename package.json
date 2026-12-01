@@ -1,6 +1,12 @@
 {
   "name": "vibeshare",
   "version": "1.0.0",
+  "description": "Kis késleltetésű P2P képernyőmegosztás táblára és TV-re",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MarkVebeer/VibeShare.git"
+  },
   "private": true,
   "type": "module",
   "scripts": {
